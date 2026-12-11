@@ -167,6 +167,7 @@ class RepoOnlyTests(Base):
     def test_unprefixed_key_in_mcp_env(self) -> None:
         self.box.write(".cursor/mcp.json", json.dumps({"mcpServers": {"router": {"command": "npx", "env": {
             "OPENROUTER_API_KEY": "Tq4mZ8vR2xLk9WpB7nYc3HdF6sJa", "LOG_LEVEL": "debugverbosemode123",
+            "AZURE_OPENAI_API_KEY": "AZURE_OPENAI_API_KEY_HERE",
             "OTHER_KEY": "${OTHER_KEY}"}}}}))
         found = [f for f in self._repo_only()["findings"] if f["rule"] == "secret.mcp-config"]
         self.assertEqual(len(found), 1)

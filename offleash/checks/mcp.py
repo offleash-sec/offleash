@@ -78,7 +78,8 @@ def mcp_block(ctx: Context, agent: str, servers: Any, path: Path,
                 if not isinstance(value, str) or not _SECRET_NAME.search(str(key)):
                     continue
                 value = re.sub(r"^(Bearer|Token|Basic)\s+", "", value.strip(), flags=re.I)
-                if value.startswith(("$", "%", "{")) or not looks_real(value):
+                if value.startswith(("$", "%", "{")) or str(key).upper() in value.upper() \
+                        or not looks_real(value):
                     continue
                 fp = fingerprint(value)
                 if ("token", fp) in ctx.seen:

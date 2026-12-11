@@ -214,7 +214,7 @@ DESTRUCTIVE_TOKENS = {"stripe-secret", "supabase-service-role", "supabase-secret
 
 _PLACEHOLDER = re.compile(r"(x{5,}|X{5,}|\*{4,}|0{8,}|1234567|abcdef|your[_-]?|example|dummy|"
                           r"placeholder|fake|sample|redacted|changeme|replace|<[^>]*>|\$\{|"
-                          r"\.\.\.|…)", re.I)
+                          r"\.\.\.|…|_HERE\b|^YOUR_|_KEY_HERE|_TOKEN_HERE|_SECRET_HERE)", re.I)
 
 
 def looks_real(token: str) -> bool:
