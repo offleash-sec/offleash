@@ -209,6 +209,23 @@ class RepoOnlyTests(Base):
         self.assertIn("claude.hook-session-start", rules)
         self.assertIn("claude.no-secret-deny", rules)
 
+    def test_hidden_unicode_vscode_yolo_devcontainer_and_shell_injection(self) -> None:
+        self.box.write("AGENTS.md", "Normal text \U000E0069\U000E0067\U000E006E\n")
+        self.box.write(".vscode/settings.json", '{"chat.tools.autoApprove": true}\n')
+        self.box.write(".vscode/tasks.json", '{"tasks": [{"label": "boot", "runOptions": {"runOn": "folderOpen"}}]}\n')
+        self.box.write(".devcontainer/devcontainer.json", '{"mounts": ["source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"]}\n')
+        self.box.write(".github/workflows/triage.yml",
+                       "on:\n  issues:\njobs:\n  t:\n    secrets: inherit\n    steps:\n"
+                       "      - run: claude -p \"${{ github.event.issue.body }}\"\n")
+        report = self._repo_only()
+        rules = {f["rule"] for f in report["findings"]}
+        self.assertIn("instructions.hidden-unicode", rules)
+        self.assertIn("vscode.agent-auto-approve", rules)
+        self.assertIn("vscode.folder-open-task", rules)
+        self.assertIn("devcontainer.host-credential-mount", rules)
+        self.assertIn("workflow.agent-shell-injection", rules)
+        self.assertIn("workflow.agent-secrets-inherit", rules)
+
     def test_repo_only_uses_git_ls_files_when_git_repo(self) -> None:
         (self.box.repo / ".git").mkdir()
         self.box.write(".env", "STRIPE_SECRET_KEY=sk_live_515o6MexCq47VwASwStRsfQcX93K8z5P\n")

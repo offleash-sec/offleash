@@ -182,8 +182,24 @@ def _fetch_one(data: Path, cand: dict, token: str) -> dict:
         "truncated": bool(isinstance(tree, dict) and tree.get("truncated")),
         "tree_ok": isinstance(tree, dict), "files": [],
     }
+    all_blobs = [e["path"] for e in (tree or {}).get("tree", []) if e.get("type") == "blob"]
+    # Preserve a compact census of agent/ignore/IDE/container paths across the full tree
+    # so we can mine new surfaces without re-fetching all 20k repo trees.
+    interesting_prefixes = (".claude/", ".codex/", ".cursor/", ".vscode/", ".devcontainer/",
+                            ".windsurf/", ".agents/", ".roo/", ".kiro/", ".github/agents/",
+                            ".github/prompts/", ".continue/", ".zed/", ".aider")
+    interesting_names = {".gitignore", ".cursorignore", ".claudeignore", ".aiignore",
+                         "SKILL.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules",
+                         ".windsurfrules", ".clinerules", ".mcp.json", "opencode.json",
+                         "docker-compose.yml", "compose.yml", "Makefile"}
+    record["tree_census"] = [
+        p for p in all_blobs
+        if p in interesting_names or Path(p).name in interesting_names
+        or any(p.startswith(pref) or f"/{pref}" in p for pref in interesting_prefixes)
+    ][:200]
     paths = [e["path"] for e in (tree or {}).get("tree", []) if e.get("type") == "blob"
-             and e.get("size", 0) <= files.MAX_BYTES and files.classify(e["path"])]
+             and e.get("size", 0) <= files.MAX_BYTES
+             and (files.classify(e["path"]) or e["path"] in (".gitignore", ".cursorignore", ".claudeignore"))]
     record["matched"] = len(paths)
     for path in paths[:MAX_FILES]:
         url = (f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch)}/"
@@ -198,7 +214,7 @@ def _fetch_one(data: Path, cand: dict, token: str) -> dict:
         dest = target / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
-        record["files"].append([path, files.classify(path)])
+        record["files"].append([path, files.classify(path) or "ignore-file"])
     target.mkdir(parents=True, exist_ok=True)
     meta_file.write_text(json.dumps(record))
     return record

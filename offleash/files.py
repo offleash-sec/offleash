@@ -37,12 +37,17 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("gemini", re.compile(r"(^|/)\.gemini/settings\.json$")),
     ("codex", re.compile(r"(^|/)\.codex/config\.toml$")),
     ("codex-auth", re.compile(r"(^|/)\.codex/auth\.json$")),
-    # Instructions agents read
-    ("instructions", re.compile(r"(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|"
+    # Instructions, skills, and custom agents
+    ("instructions", re.compile(r"(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|GEMINI\.md|SKILL\.md|\.cursorrules|"
                                 r"\.windsurfrules|\.clinerules|\.github/copilot-instructions\.md|"
-                                r"\.cursor/rules/[^/]+\.mdc?|\.claude/(commands|agents)/[^/]+\.md|"
-                                r"\.claude/skills/.+\.md)$")),
-    # CI workflows (can invoke coding agents with skip-permissions or inline secrets)
+                                r"\.github/(?:agents|prompts)/[^/]+\.md|"
+                                r"\.cursor/rules/[^/]+\.mdc?|\.windsurf/rules/[^/]+\.md|"
+                                r"\.claude/(?:commands|agents)/[^/]+\.md|"
+                                r"(?:\.claude|\.agents|\.codex)/skills/.+\.md)$")),
+    # IDE & devcontainer agent settings / auto-run tasks
+    ("vscode-config", re.compile(r"(^|/)\.vscode/(?:settings|tasks)\.json$")),
+    ("devcontainer", re.compile(r"(^|/)\.devcontainer/(?:[^/]+/)?devcontainer\.json$")),
+    # CI workflows (can invoke coding agents with skip-permissions or untrusted triggers)
     ("gh-workflow", re.compile(r"(^|/)\.github/workflows/[^/]+\.ya?ml$")),
     # Environment & Terraform variable files
     ("env", re.compile(r"(^|/)(\.env|\.envrc|[^/]*\.env|\.env\.[^/]+)$")),

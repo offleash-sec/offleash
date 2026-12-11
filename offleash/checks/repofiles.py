@@ -34,7 +34,11 @@ def scan(ctx: Context) -> list[str]:
             if agent:
                 found.add(agent)
         elif kind == "instructions":
-            _instructions(ctx, text, source)
+            _instructions(ctx, text, source, is_test_path=is_test)
+        elif kind == "vscode-config":
+            _vscode_config(ctx, path, text, source)
+        elif kind == "devcontainer":
+            _devcontainer(ctx, text, source)
         elif kind == "gh-workflow":
             _workflow(ctx, text, source)
         elif kind in _LEFT_BEHIND:
@@ -100,10 +104,19 @@ def _secrets(ctx: Context, text: str, source: str, is_test_path: bool = False) -
 
 
 _SSH_IN_PROSE = re.compile(r"(?<![\w/-])ssh\s+[^`\n]+")
+_HIDDEN_UNICODE = re.compile(r"[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069]")
 
 
 def _instructions(ctx: Context, text: str, source: str,
-                  verb: str = "tells agents how to open a shell on") -> None:
+                  verb: str = "tells agents how to open a shell on",
+                  is_test_path: bool = False) -> None:
+    if verb.startswith("tells") and not is_test_path and _HIDDEN_UNICODE.search(text) \
+            and ("hidden-unicode", source) not in ctx.seen:
+        ctx.seen.add(("hidden-unicode", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"{source} contains invisible Unicode Tag or BiDi override characters "
+                        f"(possible hidden prompt injection / rules-file backdoor).",
+                        source, rule="instructions.hidden-unicode"))
     commands = "\n".join(m.group(0) for m in _SSH_IN_PROSE.finditer(text))
     for (user, host, _key), _count in ssh_targets(commands).items():
         if not (_IP.match(host) or "." in host) or host.endswith((".example.com", ".local")) \
@@ -139,6 +152,56 @@ _WF_UNPINNED_ACTION = re.compile(
     r"openai/codex-action)@(?!([0-9a-f]{40})\b)\S+)",
     re.I,
 )
+_WF_EVENT_IN_RUN = re.compile(
+    r"(?m)^\s*(?:-\s+)?run\s*:\s*(?:[|>][+-]?\n(?:[ \t]+[^\n]*\n)*?[^\n]*|[^\n]*)"
+    r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review|discussion)\.(?:body|title)\s*\}\}"
+)
+_WF_SECRETS_INHERIT = re.compile(r"(?m)^\s*secrets\s*:\s*inherit\b")
+_VSCODE_YOLO_KEYS = (
+    "chat.tools.autoApprove",
+    "chat.tools.global.autoApprove",
+    "github.copilot.chat.agent.autoApprove",
+    "claudeCode.allowDangerouslySkipPermissions",
+)
+_DEVCONTAINER_MOUNT = re.compile(r"(?:~/|\$HOME/|\$\{localEnv:HOME\}/)?(?:\.aws|\.ssh|\.kube)|/var/run/docker\.sock")
+
+
+def _vscode_config(ctx: Context, path: Path, text: str, source: str) -> None:
+    # Strip simple // comments common in VS Code JSONC before parsing.
+    cleaned = re.sub(r"(?m)^\s*//.*$", "", text)
+    try:
+        data = json.loads(cleaned)
+    except ValueError:
+        return
+    if not isinstance(data, dict):
+        return
+    if path.name == "settings.json":
+        for key in _VSCODE_YOLO_KEYS:
+            if data.get(key) is True and ("vscode-yolo", source, key) not in ctx.seen:
+                ctx.seen.add(("vscode-yolo", source, key))
+                ctx.add(Finding(AGENT, "agent", "VS Code",
+                                f"{source} enables {key}: true (auto-approves agent tool calls "
+                                f"for everyone who opens this repo).",
+                                source, rule="vscode.agent-auto-approve"))
+    elif path.name == "tasks.json":
+        tasks = data.get("tasks") if isinstance(data.get("tasks"), list) else []
+        auto = [t.get("label") or t.get("command") or "task" for t in tasks
+                if isinstance(t, dict) and isinstance(t.get("runOptions"), dict)
+                and t["runOptions"].get("runOn") == "folderOpen"]
+        if auto and ("vscode-folder-open", source) not in ctx.seen:
+            ctx.seen.add(("vscode-folder-open", source))
+            ctx.add(Finding(AGENT, "agent", "VS Code tasks",
+                            f"{source} runs {len(auto)} task(s) automatically on folderOpen.",
+                            source, rule="vscode.folder-open-task"))
+
+
+def _devcontainer(ctx: Context, text: str, source: str) -> None:
+    m = _DEVCONTAINER_MOUNT.search(text)
+    if m and ("devcontainer-mount", source) not in ctx.seen:
+        ctx.seen.add(("devcontainer-mount", source))
+        ctx.add(Finding(CAN_REACH, "container", source,
+                        f"{source} mounts sensitive host path ({m.group(0)}) into the devcontainer.",
+                        source, rule="devcontainer.host-credential-mount"))
 
 
 def _workflow(ctx: Context, text: str, source: str) -> None:
@@ -162,6 +225,18 @@ def _workflow(ctx: Context, text: str, source: str) -> None:
                         f"GitHub workflow {source} runs an AI coding agent on untrusted trigger(s) "
                         f"({', '.join(triggers)}) with code/PR write permissions.",
                         source, rule="workflow.agent-untrusted-write"))
+    if _WF_EVENT_IN_RUN.search(text) and ("wf-shell-inj", source) not in ctx.seen:
+        ctx.seen.add(("wf-shell-inj", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"GitHub workflow {source} interpolates untrusted github.event body/title "
+                        f"directly into a shell run block alongside a coding agent.",
+                        source, rule="workflow.agent-shell-injection"))
+    if _WF_SECRETS_INHERIT.search(text) and ("wf-secrets-inh", source) not in ctx.seen:
+        ctx.seen.add(("wf-secrets-inh", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"GitHub workflow {source} passes all repository secrets (secrets: inherit) "
+                        f"to a coding-agent workflow.",
+                        source, rule="workflow.agent-secrets-inherit"))
     if _WF_OPEN_USERS.search(text) and ("wf-open", source) not in ctx.seen:
         ctx.seen.add(("wf-open", source))
         ctx.add(Finding(AGENT, "agent", source,
