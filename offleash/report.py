@@ -1,0 +1,168 @@
+"""Terminal, JSON, and SARIF 2.1.0 output."""
+
+from __future__ import annotations
+
+import json
+from typing import Sequence
+
+from . import __version__
+from .model import AGENT, CAN_DESTROY, CAN_REACH, INFO, SAFE, UNCHECKED, Context, Finding
+from .runner import NETWORK
+
+SYMBOL = {CAN_DESTROY: "✗", CAN_REACH: "!", AGENT: "!", SAFE: "✓", UNCHECKED: "·", INFO: "·"}
+COLOR = {CAN_DESTROY: "\033[31m", CAN_REACH: "\033[33m", AGENT: "\033[33m", SAFE: "\033[32m",
+         UNCHECKED: "\033[2m", INFO: "\033[2m"}
+RESET, BOLD = "\033[0m", "\033[1m"
+
+SECTIONS_MACHINE = (
+    (CAN_DESTROY, "Can delete or overwrite (verified)"),
+    (CAN_REACH, "Can reach (rights not verified)"),
+    (AGENT, "Agents that act without asking you"),
+    (SAFE, "Checked and safe"),
+    (UNCHECKED, "Not checked"),
+    (INFO, "Worth knowing"),
+)
+
+SECTIONS_REPO = (
+    (CAN_DESTROY, "Exposed credentials (high risk)"),
+    (CAN_REACH, "Other reachable secrets or targets"),
+    (AGENT, "Agent settings shared with everyone who opens this repo"),
+    (SAFE, "Checked and safe"),
+    (UNCHECKED, "Not checked"),
+    (INFO, "Worth knowing"),
+)
+
+ENV_TAG = {"production": " [looks like production]", "non-production": " [non-production]"}
+
+
+def text(ctx: Context, agents: Sequence[str], mode: str, color: bool) -> str:
+    def paint(code: str, s: str) -> str:
+        return f"{code}{s}{RESET}" if color else s
+
+    where = ctx.display_path(ctx.repo)
+    who = (", ".join(agents[:-1]) + " or " + agents[-1]) if len(agents) > 1 else \
+        (agents[0] if agents else "an AI agent")
+    if mode == "repo-only":
+        lines = [paint(BOLD, f"offleash --repo-only: what the committed files in {where} give an "
+                             f"agent, or anyone who can read them"), ""]
+    else:
+        lines = [paint(BOLD, f"offleash: what {who} started in {where} could reach"), ""]
+    if not agents and mode != "repo-only":
+        lines.append("No coding-agent settings found; showing what any agent started here would inherit.")
+        lines.append("")
+    sections = SECTIONS_REPO if mode == "repo-only" else SECTIONS_MACHINE
+    for severity, title in sections:
+        items = _ordered([f for f in ctx.findings if f.severity == severity])
+        if not items:
+            continue
+        lines.append(paint(BOLD, title))
+        for f in items:
+            tag = ENV_TAG.get(f.environment, "")
+            lines.append(f"  {paint(COLOR[severity], SYMBOL[severity])} {f.message}{tag}")
+            if f.source and severity in (CAN_DESTROY, CAN_REACH, AGENT):
+                lines.append(paint(UNCHECKED_STYLE(color), f"      from {f.source}"))
+        lines.append("")
+    if not ctx.findings:
+        lines += ["Nothing found that an agent could use to change a remote system.", ""]
+    network = [c for c in ctx.runner.calls if c.kind == NETWORK]
+    ran = sum(1 for c in network if c.status == "ran")
+    if mode == "dry-run":
+        lines.append(paint(BOLD, "Dry run: these read-only commands would run with --live"))
+        for call in network:
+            lines.append("  " + " ".join(_short(a) for a in call.argv))
+        lines.append("")
+    elif mode == "repo-only":
+        lines.append("Repo-only: nothing on this machine was read and no remote system was contacted.")
+        return "\n".join(lines)
+    elif mode == "offline":
+        if ctx.live:
+            lines.append(f"Offline (default): no remote system was contacted. Run with --live to "
+                         f"verify write rights on {len(ctx.live)} target(s) (or --dry-run to preview).")
+        else:
+            lines.append("Offline (default): no remote system was contacted.")
+    lines.append(f"{ran} read-only questions asked. offleash changed nothing.")
+    return "\n".join(lines)
+
+
+def UNCHECKED_STYLE(color: bool) -> str:
+    return COLOR[UNCHECKED] if color else ""
+
+
+def as_json(ctx: Context, agents: Sequence[str], mode: str) -> str:
+    return json.dumps({
+        "repo": str(ctx.repo),
+        "agents": list(agents),
+        "mode": mode,
+        "findings": [f.to_dict() for f in _ordered(ctx.findings)],
+        "calls": [{"argv": [_short(a) for a in c.argv], "kind": c.kind, "status": c.status}
+                  for c in ctx.runner.calls],
+    }, indent=2, ensure_ascii=False)
+
+
+_SARIF_LEVEL = {
+    CAN_DESTROY: "error",
+    CAN_REACH: "warning",
+    AGENT: "warning",
+    UNCHECKED: "note",
+    INFO: "note",
+}
+
+
+def as_sarif(ctx: Context, agents: Sequence[str], mode: str) -> str:
+    """SARIF 2.1.0 report for GitHub Code Scanning and CI pipelines."""
+    rules_seen: dict[str, dict] = {}
+    results: list[dict] = []
+    for f in _ordered(ctx.findings):
+        if f.severity == SAFE:
+            continue
+        rule_id = f.rule or f"{f.system}.{f.severity}"
+        if rule_id not in rules_seen:
+            rules_seen[rule_id] = {
+                "id": rule_id,
+                "shortDescription": {"text": rule_id},
+                "defaultConfiguration": {"level": _SARIF_LEVEL.get(f.severity, "note")},
+            }
+        uri = f.source[2:] if f.source.startswith("./") else (f.source or ".")
+        results.append({
+            "ruleId": rule_id,
+            "level": _SARIF_LEVEL.get(f.severity, "note"),
+            "message": {"text": f.message},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": uri},
+                    "region": {"startLine": 1},
+                }
+            }],
+            "properties": {
+                "system": f.system,
+                "target": f.target,
+                "severity": f.severity,
+                "environment": f.environment,
+            },
+        })
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "offleash",
+                    "version": __version__,
+                    "informationUri": "https://github.com/offleash-sec/offleash",
+                    "rules": list(rules_seen.values()),
+                }
+            },
+            "results": results,
+            "properties": {"mode": mode, "agents": list(agents)},
+        }],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False)
+
+
+def _ordered(findings: Sequence[Finding]) -> list[Finding]:
+    rank = {"production": 0, "unknown": 1, "non-production": 2, "local": 3}
+    return sorted(findings, key=lambda f: (rank.get(f.environment, 1), f.system, f.target))
+
+
+def _short(arg: str) -> str:
+    return arg if len(arg) <= 60 else arg[:57] + "…"

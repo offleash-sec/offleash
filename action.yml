@@ -1,0 +1,49 @@
+name: "offleash"
+description: "Check committed AI coding-agent configs, hooks, MCP servers, and leaked credentials (read-only, zero network)."
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  path:
+    description: "Repository path to scan"
+    required: false
+    default: "."
+  strict:
+    description: "Fail (exit 2) on CAN_REACH and AGENT findings in addition to exposed credentials"
+    required: false
+    default: "false"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 output for GitHub Code Scanning"
+    required: false
+    default: ""
+  python-version:
+    description: "Python version (>=3.11)"
+    required: false
+    default: "3.13"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Run offleash (--repo-only)
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        STRICT_FLAG=""
+        if [ "$INPUT_STRICT" = "true" ]; then
+          STRICT_FLAG="--strict"
+        fi
+        PYTHONPATH="${{ github.action_path }}" python3 -m offleash --repo-only $STRICT_FLAG "$INPUT_PATH"
+        STATUS=$?
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          PYTHONPATH="${{ github.action_path }}" python3 -m offleash --repo-only --sarif "$INPUT_PATH" > "$INPUT_SARIF_FILE" || true
+        fi
+        exit $STATUS
