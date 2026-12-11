@@ -48,20 +48,36 @@ def gh_get(path: str, token: str = "") -> dict | list | None:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers)
-    for attempt in range(3):
+    for attempt in range(12):
         try:
             with urllib.request.urlopen(req, timeout=30, context=_TLS) as resp:
-                return json.loads(resp.read().decode("utf-8", "replace"))
+                rem = resp.headers.get("X-RateLimit-Remaining")
+                reset = resp.headers.get("X-RateLimit-Reset")
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+                if rem == "0" and reset and reset.isdigit():
+                    wait = max(5, int(reset) - int(time.time()) + 5)
+                    print(f"hourly rate limit reached, sleeping {wait}s until reset...", file=sys.stderr)
+                    time.sleep(wait)
+                return data
         except urllib.error.HTTPError as exc:
-            if exc.code in (403, 429) and attempt < 2:
+            if exc.code in (403, 429) and attempt < 11:
+                rem = exc.headers.get("X-RateLimit-Remaining")
                 reset = exc.headers.get("X-RateLimit-Reset")
-                wait = max(5, min(65, int(reset) - int(time.time()) + 2)) if reset and reset.isdigit() else 15
-                print(f"rate limited ({exc.code}), sleeping {wait}s...", file=sys.stderr)
+                retry_after = exc.headers.get("Retry-After")
+                if retry_after and retry_after.isdigit():
+                    wait = int(retry_after) + 2
+                elif rem == "0" and reset and reset.isdigit():
+                    wait = max(10, int(reset) - int(time.time()) + 5)
+                elif reset and reset.isdigit():
+                    wait = max(10, min(65, int(reset) - int(time.time()) + 2))
+                else:
+                    wait = 30
+                print(f"rate limited ({exc.code}, rem={rem}), sleeping {wait}s...", file=sys.stderr)
                 time.sleep(wait)
                 continue
             return None
         except (OSError, ValueError):
-            if attempt < 2:
+            if attempt < 3:
                 time.sleep(2)
                 continue
             return None
@@ -70,20 +86,25 @@ def gh_get(path: str, token: str = "") -> dict | list | None:
 
 def collect_top(data: Path, count: int) -> None:
     """Collect the top `count` non-fork public GitHub repositories by star count,
-    paginating across descending star-count slices to bypass GitHub's 1,000-result
-    per-query search cap."""
+    resuming from any existing candidates.jsonl and paginating across descending
+    star-count slices to bypass GitHub's 1,000-result per-query search cap."""
     data.mkdir(parents=True, exist_ok=True)
     out = data / "candidates.jsonl"
     token = _gh_token()
     seen: set[str] = set()
+    min_existing_stars: int | None = None
     if out.exists():
         for line in out.read_text().splitlines():
             if line.strip():
-                seen.add(json.loads(line)["repo"])
-    max_stars: int | None = None
+                rec = json.loads(line)
+                seen.add(rec["repo"])
+                s = rec.get("stars")
+                if isinstance(s, int):
+                    min_existing_stars = s if min_existing_stars is None else min(min_existing_stars, s)
+    max_stars: int | None = (min_existing_stars - 1) if min_existing_stars is not None else None
     added = 0
     while len(seen) < count:
-        q = f"stars:<= {max_stars} fork:false".replace("<= ", "<=") if max_stars is not None else "stars:>1000 fork:false"
+        q = f"stars:<={max_stars} fork:false" if max_stars is not None else "stars:>1000 fork:false"
         lowest_in_slice: int | None = None
         got_any = False
         for page in range(1, 11):  # max 10 pages * 100 = 1000 per search slice

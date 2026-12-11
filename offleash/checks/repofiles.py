@@ -125,12 +125,56 @@ def _instructions(ctx: Context, text: str, source: str,
                         source, rule="instructions.skip-permissions"))
 
 
+_WF_AGENT = re.compile(
+    r"anthropics/claude-code-action|google-github-actions/run-gemini-cli|openai/codex-action|"
+    r"\bclaude\s+[^\n]*(?:-p\b|--print|--dangerously-skip-permissions)|"
+    r"\bcodex\s+(?:exec\b|--full-auto|--dangerously)",
+    re.I,
+)
+_WF_UNTRUSTED = re.compile(r"(?m)^\s*(issue_comment|issues|pull_request_target|discussion_comment)\s*:")
+_WF_WRITE = re.compile(r"(?m)^\s*(contents|pull-requests|packages|actions)\s*:\s*write|permissions\s*:\s*write-all")
+_WF_OPEN_USERS = re.compile(r'allowed_non_write_users\s*:\s*["\']?\*', re.I)
+_WF_UNPINNED_ACTION = re.compile(
+    r"uses:\s*((?:anthropics/claude-code-action|google-github-actions/run-gemini-cli|"
+    r"openai/codex-action)@(?!([0-9a-f]{40})\b)\S+)",
+    re.I,
+)
+
+
 def _workflow(ctx: Context, text: str, source: str) -> None:
     if _SKIP_PERMISSIONS.search(text) and ("workflow-skip", source) not in ctx.seen:
         ctx.seen.add(("workflow-skip", source))
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} runs an AI agent with permission checks disabled.",
                         source, rule="workflow.skip-permissions"))
+    if not _WF_AGENT.search(text):
+        return
+    triggers = sorted(set(_WF_UNTRUSTED.findall(text)))
+    if "pull_request_target" in triggers and ("wf-prt", source) not in ctx.seen:
+        ctx.seen.add(("wf-prt", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"GitHub workflow {source} runs an AI coding agent on pull_request_target "
+                        f"(untrusted PRs can influence an agent with repo secrets).",
+                        source, rule="workflow.agent-pull-request-target"))
+    elif triggers and _WF_WRITE.search(text) and ("wf-untrusted", source) not in ctx.seen:
+        ctx.seen.add(("wf-untrusted", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"GitHub workflow {source} runs an AI coding agent on untrusted trigger(s) "
+                        f"({', '.join(triggers)}) with code/PR write permissions.",
+                        source, rule="workflow.agent-untrusted-write"))
+    if _WF_OPEN_USERS.search(text) and ("wf-open", source) not in ctx.seen:
+        ctx.seen.add(("wf-open", source))
+        ctx.add(Finding(AGENT, "agent", source,
+                        f"GitHub workflow {source} sets allowed_non_write_users: '*' so any GitHub "
+                        f"user can trigger the coding agent.",
+                        source, rule="workflow.agent-open-users"))
+    unpinned = _WF_UNPINNED_ACTION.search(text)
+    if unpinned and ("wf-unpinned", source) not in ctx.seen:
+        ctx.seen.add(("wf-unpinned", source))
+        ctx.add(Finding(INFO, "agent", source,
+                        f"GitHub workflow {source} references {unpinned.group(1)} by mutable tag "
+                        f"instead of a commit SHA.",
+                        source, rule="workflow.unpinned-agent-action"))
 
 
 _LEFT_BEHIND = {

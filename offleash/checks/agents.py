@@ -145,6 +145,12 @@ def _claude_permissions(ctx: Context, files: list[Path], is_test_path: bool = Fa
             ctx.add(Finding(AGENT, "agent", "Claude Code",
                             f"Claude Code auto-approves all tools on MCP server rule(s) "
                             f"{shown}{who}.", source, rule="claude.allow-wildcard-mcp"))
+        deny = [r.strip() for r in perms.get("deny") or [] if isinstance(r, str)]
+        if allow and not any(".env" in d or "ssh" in d.lower() or "aws" in d.lower() for d in deny):
+            ctx.add(Finding(INFO, "agent", "Claude Code",
+                            f"Claude Code defines permissions.allow rules{who} with no "
+                            f"permissions.deny rules protecting .env, ~/.aws, or ~/.ssh.",
+                            source, rule="claude.no-secret-deny"))
         command_secrets(ctx, commands, source, "an always-allowed Claude Code command",
                         is_test_path=is_test_path)
         _claude_hooks_and_extras(ctx, data, path, source, who, is_test_path=is_test_path)
@@ -166,9 +172,12 @@ def _claude_hooks_and_extras(ctx: Context, data: dict, path: Path, source: str, 
         if commands:
             # Scrub hook commands so embedded tokens/passwords never reach output.
             sample = "; ".join(f"{e}: {scrub_command(c, 50)}" for e, c in commands[:3])
+            has_start = any(e == "SessionStart" for e, _ in commands)
+            rule = "claude.hook-session-start" if has_start else "claude.hooks"
+            extra = " (including on SessionStart, before any prompt)" if has_start else ""
             ctx.add(Finding(AGENT, "agent", "Claude Code hooks",
                             f"Claude Code hooks run {len(commands)} shell command(s) automatically"
-                            f"{who} ({sample}).", source, rule="claude.hooks"))
+                            f"{extra}{who} ({sample}).", source, rule=rule))
     if data.get("enableAllProjectMcpServers") is True:
         ctx.add(Finding(AGENT, "agent", "Claude Code",
                         f"Claude Code turns on every MCP server in .mcp.json without asking{who}.",

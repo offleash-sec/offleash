@@ -28,6 +28,7 @@ WRITE_CAPABLE = {
 
 _SECRET_NAME = re.compile(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization|auth[_-]?key|"
                           r"access[_-]?key|private[_-]?key|credential)")
+_PINNED_PKG = re.compile(r"@\d+\.\d+|==\d+\.\d+")
 
 
 def mcp_agent(path: Path) -> str:
@@ -113,6 +114,27 @@ def mcp_block(ctx: Context, agent: str, servers: Any, path: Path,
                             f"{agent} is connected to {service} through MCP server '{name}'; "
                             f"{service} servers usually include tools that change data.",
                             source, environment_hint(name), rule="mcp.write-capable-service"))
+        cmd = str(conf.get("command") or "")
+        args = conf.get("args") or []
+        args_str = " ".join(str(a) for a in args) if isinstance(args, list) else str(args)
+        if not is_test_path and (cmd in ("npx", "uvx", "bunx", "pnpx")
+                                 or (cmd == "pnpm" and "dlx" in args_str)):
+            if not _PINNED_PKG.search(args_str) and ("mcp-unpinned", source, name) not in ctx.seen:
+                ctx.seen.add(("mcp-unpinned", source, name))
+                ctx.add(Finding(INFO, "mcp", f"MCP server '{name}'",
+                                f"{agent}'s MCP server '{name}' runs an unpinned {cmd} package "
+                                f"(downloads latest automatically on every run).",
+                                source, rule="mcp.unpinned-package"))
+        url = str(conf.get("url") or conf.get("serverUrl") or "")
+        if not is_test_path and url.startswith(("http://", "https://")):
+            host_part = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+            if not is_local_host(host_part) and ("mcp-url", source, name) not in ctx.seen:
+                ctx.seen.add(("mcp-url", source, name))
+                sev = CAN_REACH if url.startswith("http://") else INFO
+                ctx.add(Finding(sev, "mcp", f"MCP server '{name}'",
+                                f"{agent}'s MCP server '{name}' connects to a remote endpoint "
+                                f"({host_part}).",
+                                source, rule="mcp.remote-endpoint"))
 
 
 def _service(name: str, blob: str) -> str | None:

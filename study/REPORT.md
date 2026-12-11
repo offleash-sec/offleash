@@ -9,8 +9,11 @@
 ## Executive summary
 
 1. **Clicking "Always allow" in Claude Code silently writes plaintext secrets into `.claude/settings.local.json`.** When a developer approves `PGPASSWORD=… psql`, `sshpass -p …`, `Authorization: Bearer …`, or a `postgresql://user:pass@host` URL, the entire command—credential included—is persisted verbatim into `.claude/settings.local.json`. Over **85,000** personal `settings.local.json` files are committed publicly on GitHub. In targeted samples of files containing those patterns, roughly half held real-looking passwords or tokens for remote hosts (managed Postgres services and bare public IPs).
-2. **37.9% of the top 2,500 GitHub repos already ship AI coding-agent files—and over half of those with Claude settings ship shell hooks.** Across the 2,500 most-starred repos on GitHub, **948** commit agent instructions or configs (`AGENTS.md` in 31.0%, `CLAUDE.md` in 18.2%, `.claude/settings.json` in 4.9%, `.mcp.json` in 3.5%). Among the 132 top repos committing Claude settings, **70 (53%)** ship hooks that execute shell commands when triggered in Claude Code, **17** pre-approve risky shell commands (`git push`, `psql`, `curl`, `ssh`, deploy CLIs), **11** committed a personal `settings.local.json`, and **7** invoke coding agents in GitHub Actions with permission prompts disabled.
-3. **Top open-source repos rarely leak secrets in agent configs; personal repos and dotfile backups leak them constantly.** After hand-review, **0** of the top 2,500 repos leaked a live credential inside an agent config. In contrast, among **223** public repos with committed home-folder files (dotfiles, synced `~/.claude` or `~/.codex`), **28.3% (63 repos)** contained at least one usable credential—including **29** `.codex/auth.json` logins, **17** `.claude/.credentials.json` OAuth tokens, and **11** `.git-credentials` files—alongside **1,560** committed Claude Code session transcripts across GitHub.
+2. **37.9% of the top 2,500 GitHub repos already ship AI coding-agent files—and major open-source projects are shipping real CI-agent, hook, and MCP supply-chain footguns.** Across the 2,500 most-starred repos on GitHub (every repo ≥ 17,242 stars), **948** commit agent instructions or configs (`AGENTS.md` in 31.0%, `CLAUDE.md` in 18.2%). Among those top 2,500 repos:
+   - **91** run coding agents inside GitHub Actions (`claude-code-action`, `codex-action`, `run-gemini-cli`, or agent CLIs): **78** fire on untrusted external-contributor events (`issues`, `issue_comment`, `pull_request_target`), **46** combine untrusted triggers with code/PR write permissions (**26** without an explicit YAML author gate), **12** trigger on **`pull_request_target`**, **11** explicitly set `allowed_non_write_users: "*"`, and **29** pin the agent action only to a mutable tag (`@v1`, `@main`) instead of a commit SHA.
+   - **70** ship Claude Code shell hooks (**53%** of top repos with `.claude/settings.json`), including **31** with **`SessionStart`** hooks that execute automatically before a developer even types a prompt; **49** pre-approve `permissions.allow` rules with zero `permissions.deny` rules.
+   - **33** commit **unpinned `npx` / `uvx` MCP servers** (fetching `latest` on every contributor's machine) and **39** connect committed MCP configs to third-party remote HTTP/HTTPS endpoints.
+3. **Top open-source repos rarely leak raw secrets in agent configs; personal repos and dotfile backups leak them constantly.** After hand-review, **0** of the top 2,500 repos leaked a live credential inside an agent config. In contrast, among **223** public repos with committed home-folder files (dotfiles, synced `~/.claude` or `~/.codex`), **28.3% (63 repos)** contained at least one usable credential—including **29** `.codex/auth.json` logins, **17** `.claude/.credentials.json` OAuth tokens, and **11** `.git-credentials` files—alongside **1,560** committed Claude Code session transcripts across GitHub.
 
 ---
 
@@ -64,11 +67,20 @@ We inspected targeted 24-repo samples of committed `settings.local.json` files m
 | `.vscode/mcp.json` | 13 | 0.5% |
 | `.claude/settings.local.json` | 11 | 0.4% |
 
-### Security posture findings across the top 2,500
+### Security posture & CI-agent findings across the top 2,500
 
 | Finding | Repos | Note |
 |---|---:|---|
-| Claude Code hooks run shell commands automatically | 70 | 53.0% of the 132 top repos with Claude settings |
+| GitHub Actions workflow runs an AI coding agent | 91 | `claude-code-action` (63), `claude` CLI (13), `codex` CLI (12), `codex-action` (11), `run-gemini-cli` (4) |
+| … triggered on untrusted events (`issues`, `issue_comment`, `pull_request_target`, `discussion_comment`) | 78 | 85.7% of top repos running CI coding agents |
+| … untrusted trigger + code/PR write permissions (`contents: write` / `pull-requests: write`) | 46 | 26 have no explicit YAML `if:` author-association gate |
+| … agent workflow triggered on `pull_request_target` | 12 | Runs with base-repo secrets in PR context |
+| … agent workflow explicitly sets `allowed_non_write_users: "*"` | 11 | Any external GitHub user can invoke the agent |
+| … agent GitHub Action pinned to mutable tag (`@v1`, `@main`) instead of commit SHA | 29 | Supply-chain risk on third-party action tags |
+| Claude Code hooks run shell commands automatically | 70 | 53.0% of the 132 top repos with Claude settings; **31** fire on `SessionStart` before any prompt |
+| `.claude/settings.json` has `permissions.allow` with no secret `permissions.deny` rules | 52 | 49 have zero `permissions.deny` rules at all |
+| Committed MCP config connects to a remote third-party HTTP/HTTPS endpoint | 39 | External MCP servers outside localhost |
+| Committed MCP config runs an unpinned `npx` / `uvx` package | 33 | Downloads `latest` automatically on every contributor's laptop |
 | Risky Bash commands pre-approved (`git push`, `psql`, `curl`, `ssh`, deploy CLIs) | 17 | Read-only rules (`git status`, `kubectl get`, `gh pr view`) excluded |
 | Connected to a write-capable external MCP server (GitHub, Supabase, Stripe, Slack…) | 15 | Local filesystem MCP servers excluded |
 | Personal `.claude/settings.local.json` committed | 11 | Meant to stay local to one developer's machine |

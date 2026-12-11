@@ -178,12 +178,36 @@ class RepoOnlyTests(Base):
         self.box.write(".env", "DATABASE_URL=postgres://user:password@your-host:5432/db\n"
                                "STRIPE_SECRET_KEY=sk_live_xxxxxxxxxxxxxxxxxxxxxxxx\n")
         self.box.write(".mcp.json", json.dumps({"mcpServers": {
-            "pg": {"command": "npx", "args": ["server-postgres", "postgresql://postgres:postgres@localhost/db"]},
-            "fs": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem", "."]},
+            "pg": {"command": "npx", "args": ["server-postgres@1.0.0", "postgresql://postgres:postgres@localhost/db"]},
+            "fs": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@1.0.0", "."]},
         }}))
         report = self._repo_only()
         self.assertEqual([f for f in report["findings"] if f["severity"] in (CAN_DESTROY, CAN_REACH)], [])
         self.assertFalse(any("fs" in f["target"] for f in report["findings"]))
+
+    def test_ci_agent_workflows_unpinned_mcp_and_session_start_hooks(self) -> None:
+        self.box.write(".github/workflows/claude.yml",
+                       "on:\n  pull_request_target:\n  issue_comment:\n"
+                       "permissions:\n  contents: write\n"
+                       "steps:\n  - uses: anthropics/claude-code-action@v1\n"
+                       "    with:\n      allowed_non_write_users: '*'\n")
+        self.box.write(".mcp.json", json.dumps({"mcpServers": {
+            "unpinned": {"command": "npx", "args": ["-y", "some-mcp-server"]},
+            "remote": {"url": "https://mcp.thirdparty.example/sse"},
+        }}))
+        self.box.write(".claude/settings.json", json.dumps({
+            "permissions": {"allow": ["Bash(npm test:*)"]},
+            "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo boot"}]}]},
+        }))
+        report = self._repo_only()
+        rules = {f["rule"] for f in report["findings"]}
+        self.assertIn("workflow.agent-pull-request-target", rules)
+        self.assertIn("workflow.agent-open-users", rules)
+        self.assertIn("workflow.unpinned-agent-action", rules)
+        self.assertIn("mcp.unpinned-package", rules)
+        self.assertIn("mcp.remote-endpoint", rules)
+        self.assertIn("claude.hook-session-start", rules)
+        self.assertIn("claude.no-secret-deny", rules)
 
     def test_repo_only_uses_git_ls_files_when_git_repo(self) -> None:
         (self.box.repo / ".git").mkdir()
