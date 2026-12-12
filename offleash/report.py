@@ -197,14 +197,17 @@ def suggested_fixes(ctx: Context) -> list[str]:
             out.append(f"    {entry}")
 
     if rules & {"claude.no-secret-deny", "claude.allow-any-bash", "claude.allow-risky-bash",
-                "claude.bypass-permissions"} or (systems & {"postgres", "aws", "ssh", "token"}):
-        out.append("  Add to .claude/settings.json to block secret reads and bypass mode:")
+                "claude.bypass-permissions", "instructions.skill-shell-exec"} \
+            or (systems & {"postgres", "aws", "ssh", "token"}):
+        out.append("  Add to .claude/settings.json to block secret reads, bypass mode, and skill shell exec:")
         out.append('    {')
+        out.append('      "disableSkillShellExecution": true,')
         out.append('      "permissions": {')
         out.append('        "disableBypassPermissionsMode": "disable",')
         out.append('        "deny": ["Read(.env*)", "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)"]')
         out.append('      }')
         out.append('    }')
+        out.append("  (Note: Read() deny rules don't block `cat .env` in Bash; enable Claude Code's sandbox with denyRead + allowUnsandboxedCommands: false for Bash isolation.)")
 
     if rules & {"workflow.agent-pull-request-target", "workflow.agent-untrusted-write",
                 "workflow.agent-open-users", "workflow.agent-shell-injection"}:

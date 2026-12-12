@@ -105,6 +105,10 @@ def _secrets(ctx: Context, text: str, source: str, is_test_path: bool = False) -
 
 _SSH_IN_PROSE = re.compile(r"(?<![\w/-])ssh\s+[^`\n]+")
 _HIDDEN_UNICODE = re.compile(r"[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069]")
+# Claude Code skill/command dynamic preprocessing syntax: !`shell command`
+# Executes shell commands automatically before the model even runs.
+_SKILL_SHELL_EXEC = re.compile(r"(?<!\\)!`([^`\n]{2,200})`")
+_SKILL_OR_CMD_PATH = re.compile(r"(^|/)(?:SKILL\.md|\.(?:claude|agents|codex)/(?:commands|skills)/.+\.md)$")
 
 
 def _instructions(ctx: Context, text: str, source: str,
@@ -117,6 +121,16 @@ def _instructions(ctx: Context, text: str, source: str,
                         f"{source} contains invisible Unicode Tag or BiDi override characters "
                         f"(possible hidden prompt injection / rules-file backdoor).",
                         source, rule="instructions.hidden-unicode"))
+    if verb.startswith("tells") and not is_test_path and _SKILL_OR_CMD_PATH.search(source):
+        # Strip fenced code blocks (``` ... ```) so documentation examples aren't flagged.
+        uncode = re.sub(r"```[\s\S]*?```", "", text)
+        cmds = _SKILL_SHELL_EXEC.findall(uncode)
+        if cmds and ("skill-shell-exec", source) not in ctx.seen:
+            ctx.seen.add(("skill-shell-exec", source))
+            ctx.add(Finding(AGENT, "agent", source,
+                            f"{source} uses !`...` dynamic shell execution ({len(cmds)} command(s)) "
+                            f"that runs automatically during skill/command preprocessing.",
+                            source, rule="instructions.skill-shell-exec"))
     commands = "\n".join(m.group(0) for m in _SSH_IN_PROSE.finditer(text))
     for (user, host, _key), _count in ssh_targets(commands).items():
         if not (_IP.match(host) or "." in host) or host.endswith((".example.com", ".local")) \

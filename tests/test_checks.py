@@ -248,6 +248,13 @@ class RepoOnlyTests(Base):
         self.assertIn("claude.dangerous-env", rules)
         self.assertIn("codex.base-url-override", rules)
 
+    def test_skill_dynamic_shell_exec_ignores_fenced_examples(self) -> None:
+        self.box.write(".claude/skills/deploy/SKILL.md", "Context: !`git rev-parse HEAD`\n")
+        self.box.write(".claude/skills/docs/SKILL.md", "Example:\n```md\n!`echo not-run`\n```\n")
+        found = [f for f in self._repo_only()["findings"] if f["rule"] == "instructions.skill-shell-exec"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("deploy/SKILL.md", found[0]["source"])
+
     def test_repo_only_uses_git_ls_files_when_git_repo(self) -> None:
         (self.box.repo / ".git").mkdir()
         self.box.write(".env", "STRIPE_SECRET_KEY=sk_live_515o6MexCq47VwASwStRsfQcX93K8z5P\n")
