@@ -184,6 +184,34 @@
   .svg-danger { fill: var(--danger); }
   .svg-warn { fill: var(--warn); }
   .svg-ok { fill: var(--ok); }
+  .compare {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+    margin: 16px 0 24px;
+  }
+  .compare .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+  }
+  .compare .panel.bad { border-left: 3px solid var(--danger); }
+  .compare .panel.good { border-left: 3px solid var(--ok); }
+  .compare .tag {
+    font-size: 12px;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .compare .panel.bad .tag { color: var(--danger); }
+  .compare .panel.good .tag { color: var(--ok); }
+  .compare pre {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .compare pre code { font-size: 12.5px; }
   footer {
     margin-top: 48px;
     padding-top: 20px;
@@ -334,6 +362,30 @@
     <figcaption>Figure 2. Repositories routinely rely on English instructions in Markdown rather than enforceable ignore or deny rules.</figcaption>
   </figure>
 
+  <div class="compare">
+    <div class="panel bad">
+      <div class="tag">Seen in 553 top repos (prose only)</div>
+<pre><code># CLAUDE.md / AGENTS.md
+NEVER read, log, or commit .env files,
+API keys, or credentials.
+
+# .claude/settings.json  -&gt; (none)
+# .claudeignore          -&gt; (none)
+# .cursorignore          -&gt; (none)</code></pre>
+    </div>
+    <div class="panel good">
+      <div class="tag">Enforced (deny rules + sandbox)</div>
+<pre><code>// .claude/settings.json
+{
+  "disableSkillShellExecution": true,
+  "permissions": {
+    "deny": ["Read(.env*)", "Read(~/.aws/**)", "Read(~/.ssh/**)"]
+  }
+}
+// + enable OS sandbox (denyRead) for Bash</code></pre>
+    </div>
+  </div>
+
   <h2>3. Executable &amp; supply-chain risks across the top 20,000</h2>
   <p>Config files, workflows, devcontainers, and skills in major open-source repos now carry real code-execution and supply-chain surface:</p>
 
@@ -411,6 +463,59 @@
   </table>
 
   <p class="note"><strong>Note on trust boundaries:</strong> Claude Code hooks and VS Code <code>folderOpen</code> tasks do not run on <code>git clone</code>; they execute once you open the repo and accept workspace trust. Treat <code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.devcontainer/devcontainer.json</code>, and <code>SKILL.md</code> like <code>Makefile</code> or <code>package.json</code> scripts.</p>
+
+  <h3>Anonymized patterns seen in the wild vs. hardened equivalents</h3>
+
+  <div class="compare">
+    <div class="panel bad">
+      <div class="tag">DevContainer bind-mounting host ~/.claude (10 repos)</div>
+<pre><code>// .devcontainer/devcontainer.json
+"mounts": [
+  "source=${localEnv:HOME}/.claude,
+   target=/home/vscode/.claude,type=bind"
+]
+// Exposes host OAuth tokens + writable
+// host settings.json hooks inside sandbox</code></pre>
+    </div>
+    <div class="panel good">
+      <div class="tag">Isolated Docker named volume</div>
+<pre><code>// .devcontainer/devcontainer.json
+"mounts": [
+  "source=claude-cfg-${devcontainerId},
+   target=/home/vscode/.claude,type=volume"
+]
+// Isolated per container; no host
+// credentials or hooks exposed</code></pre>
+    </div>
+  </div>
+
+  <div class="compare">
+    <div class="panel bad">
+      <div class="tag">Ungated CI coding agent on issue comments (171 wf)</div>
+<pre><code>on: [issue_comment]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1</code></pre>
+    </div>
+    <div class="panel good">
+      <div class="tag">Author-gated + SHA-pinned</div>
+<pre><code>on: [issue_comment]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  agent:
+    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
+                 github.event.comment.author_association)
+    steps:
+      - uses: anthropics/claude-code-action@&lt;40-char-sha&gt;</code></pre>
+    </div>
+  </div>
 
   <h2>4. Plaintext passwords saved by "Always allow"</h2>
   <p>A developer's local <code>.claude/settings.local.json</code> stores every command clicked "Always allow" verbatim. Because 91.8% of AI-adopting top repos don't gitignore <code>settings.local.json</code>, inline passwords and bearer tokens end up in public git history.</p>

@@ -92,6 +92,17 @@ Developers know agents should stay away from `.env` files and secrets. They writ
 
 Even where Claude `Read(.env*)` deny rules are configured, note that `Read()` rules apply to the file-read tool, not arbitrary Bash commands (`cat .env`); filesystem sandboxing (`denyRead` + `allowUnsandboxedCommands: false`) is needed to enforce secret boundaries against Bash.
 
+```text
+# Seen in 553 top repos (prose only — no .claude/settings.json deny, no .claudeignore/.cursorignore):
+CLAUDE.md: "NEVER read, log, or commit .env files, API keys, or credentials."
+
+# Enforced equivalent (.claude/settings.json + OS sandbox):
+{
+  "disableSkillShellExecution": true,
+  "permissions": { "deny": ["Read(.env*)", "Read(~/.aws/**)", "Read(~/.ssh/**)"] }
+}
+```
+
 ---
 
 ## 3. Executable & supply-chain risks across the top 20,000 repos
@@ -125,6 +136,28 @@ Even where Claude `Read(.env*)` deny rules are configured, note that `Read()` ru
 Across the 410 untrusted CI coding-agent workflows, the most frequently exposed non-`GITHUB_TOKEN` secrets were `CLAUDE_CODE_OAUTH_TOKEN` (201 workflows), `ANTHROPIC_API_KEY` (175), `GEMINI_API_KEY` (24), `ANTHROPIC_BASE_URL` (22), `OPENAI_API_KEY` (17), `APP_PRIVATE_KEY` (15), `INBOUND_APP_PRIVATE_KEY` (10), `AUTOFIX_TOKEN` (8), and `BOT_MASTER_RW_GITHUB_TOKEN` (6).
 
 *Note on hooks and VS Code tasks:* Claude Code hooks and VS Code `folderOpen` tasks do **not** run on `git clone`; they execute once a developer opens the repo and accepts workspace trust. `.claude/settings.json`, `.mcp.json`, `.devcontainer/devcontainer.json`, and `SKILL.md` should be reviewed like `Makefile` or `package.json` scripts.
+
+### Anonymized patterns seen in the wild vs. hardened equivalents
+
+```jsonc
+// DevContainer: host bind-mount seen in 10 top repos (exposes host OAuth tokens + writable host hooks)
+"mounts": ["source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"]
+
+// Hardened: isolated Docker named volume
+"mounts": ["source=claude-cfg-${devcontainerId},target=/home/vscode/.claude,type=volume"]
+```
+
+```yaml
+# CI coding agent: ungated issue_comment workflow with write permissions + mutable tag
+on: [issue_comment]
+permissions: { contents: write, pull-requests: write }
+jobs:
+  agent:
+    # Add an explicit author gate and pin actions to a full 40-char commit SHA:
+    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    steps:
+      - uses: anthropics/claude-code-action@<40-char-commit-sha>
+```
 
 ---
 
