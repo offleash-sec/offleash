@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "offleash"
 version = "0.1.0"
-description = "Show what an AI coding agent started in this folder could change or delete. Read-only."
+description = "Show potential access for an AI coding agent started in this folder. Read-only, offline by default."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -26,6 +26,7 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/offleash-sec/offleash"
+Documentation = "https://offleash-sec.github.io/offleash/"
 Repository = "https://github.com/offleash-sec/offleash"
 Issues = "https://github.com/offleash-sec/offleash/issues"
 

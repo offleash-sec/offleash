@@ -28,9 +28,13 @@ class Finding:
     source: str = ""     # where we found it (a path, or "live check")
     environment: str = "unknown"  # production | non-production | unknown | local
     rule: str = ""       # stable id, e.g. "claude.allow-any-bash"
+    line: int | None = None  # optional 1-based source line number
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if d["line"] is None:
+            d.pop("line", None)
+        return d
 
 
 @dataclass

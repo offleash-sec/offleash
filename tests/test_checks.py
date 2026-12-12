@@ -681,14 +681,70 @@ class WorkflowRunScannerTests(Base):
 
     def test_devcontainer_bind_mount_vs_named_volume(self) -> None:
         self.box.write(".devcontainer/devcontainer.json",
-                       '{"mounts": ["source=claude-code-config,target=/home/node/.claude,type=volume"],'
-                       '"customizations": {"vscode": {"extensions": ["anthropic.claude-code"]}}}')
+                       '{\n  "mounts": [\n'
+                       '    "source=claude-code-config,target=/home/node/.claude,type=volume"\n'
+                       '  ],\n'
+                       '  "customizations": {"vscode": {"extensions": ["anthropic.claude-code"]}}\n}\n')
         rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
         self.assertNotIn("devcontainer.host-credential-mount", rules)
         self.box.write(".devcontainer/devcontainer.json",
-                       '{"mounts": ["source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"]}')
+                       '{\n  "name": "demo",\n  "mounts": [\n'
+                       '    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind",\n'
+                       '    "source=${localEnv:HOME}/.ssh,target=/home/vscode/.ssh,type=bind,readonly"\n'
+                       '  ]\n}\n')
+        # Both default local mode AND --repo-only detect multiple mounts with exact line numbers & mode.
+        for extra in ((), ("--repo-only",)):
+            findings = [f for f in self.box.report(*extra)["findings"]
+                        if f["rule"] == "devcontainer.host-credential-mount"]
+            self.assertEqual(len(findings), 2)
+            by_line = {f["line"]: f["message"] for f in findings}
+            self.assertIn("read-write", by_line[4])
+            self.assertIn("~/.claude", by_line[4])
+            self.assertIn("read-only", by_line[5])
+            self.assertIn("~/.ssh", by_line[5])
+        _, sarif_raw = self.box.run("--repo-only", "--sarif")
+        sarif = json.loads(sarif_raw)
+        lines = sorted(r["locations"][0]["physicalLocation"]["region"]["startLine"]
+                       for r in sarif["runs"][0]["results"]
+                       if r["ruleId"] == "devcontainer.host-credential-mount")
+        self.assertEqual(lines, [4, 5])
+
+    def test_claude_action_quickstart_not_flagged_as_ungated(self) -> None:
+        # Anthropic's official template relies on claude-code-action's built-in write gate.
+        self.box.write(".github/workflows/claude.yml",
+                       "on: [issue_comment]\npermissions:\n  contents: write\n"
+                       "jobs:\n  c:\n    steps:\n      - uses: anthropics/claude-code-action@v1\n")
         rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
-        self.assertIn("devcontainer.host-credential-mount", rules)
+        self.assertNotIn("workflow.agent-untrusted-write", rules)
+        # Opening allowed_non_write_users: "*" IS flagged.
+        self.box.write(".github/workflows/claude-open.yml",
+                       "on: [issue_comment]\npermissions:\n  contents: write\n"
+                       "jobs:\n  c:\n    steps:\n      - uses: anthropics/claude-code-action@v1\n"
+                       "        with:\n          allowed_non_write_users: '*'\n")
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertIn("workflow.agent-open-users", rules)
+        self.assertIn("workflow.agent-untrusted-write", rules)
+
+    def test_mcp_url_redacts_userinfo_and_query(self) -> None:
+        self.box.write(".mcp.json", json.dumps({
+            "mcpServers": {"ext": {"url": "https://user:TOPSECRET99@mcp.acme.example/sse?token=SECRETQUERY88"}}
+        }))
+        _, out = self.box.run("--repo-only", "--json")
+        self.assertNotIn("TOPSECRET99", out)
+        self.assertNotIn("SECRETQUERY88", out)
+        self.assertIn("https://mcp.acme.example", out)
+
+    def test_live_consent_rejects_eof_and_no(self) -> None:
+        from offleash.cli import main
+        self.box.write(".env", "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n"
+                       "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n")
+        for answer in ("", "n\n", "no\n"):
+            buf = io.StringIO()
+            fake_in = type("TTY", (io.StringIO,), {"isatty": lambda self: True})(answer)
+            code = main([str(self.box.repo), "--live"], stdin=fake_in, stdout=buf,
+                        home=self.box.home, env={})
+            self.assertEqual(code, 130)
+            self.assertEqual(buf.getvalue(), "")
 
 
 if __name__ == "__main__":

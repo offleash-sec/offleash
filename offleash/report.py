@@ -6,6 +6,7 @@ import json
 from typing import Sequence
 
 from . import __version__
+from .commands import scrub_command
 from .model import AGENT, CAN_DESTROY, CAN_REACH, INFO, SAFE, UNCHECKED, Context, Finding
 from .runner import NETWORK
 
@@ -16,18 +17,18 @@ RESET, BOLD = "\033[0m", "\033[1m"
 
 SECTIONS_MACHINE = (
     (CAN_DESTROY, "Can delete or overwrite (verified)"),
-    (CAN_REACH, "Can reach (rights not verified)"),
+    (CAN_REACH, "Potential access from local config (rights not verified)"),
     (AGENT, "Agents that act without asking you"),
-    (SAFE, "Checked and safe"),
+    (SAFE, "Checked with no delete rights found"),
     (UNCHECKED, "Not checked"),
     (INFO, "Worth knowing"),
 )
 
 SECTIONS_REPO = (
     (CAN_DESTROY, "Exposed credentials (high risk)"),
-    (CAN_REACH, "Other reachable secrets or targets"),
+    (CAN_REACH, "Reachable targets or host mounts"),
     (AGENT, "Agent settings shared with everyone who opens this repo"),
-    (SAFE, "Checked and safe"),
+    (SAFE, "Checked with no delete rights found"),
     (UNCHECKED, "Not checked"),
     (INFO, "Worth knowing"),
 )
@@ -44,12 +45,12 @@ def text(ctx: Context, agents: Sequence[str], mode: str, color: bool,
     who = (", ".join(agents[:-1]) + " or " + agents[-1]) if len(agents) > 1 else \
         (agents[0] if agents else "an AI agent")
     if mode == "repo-only":
-        lines = [paint(BOLD, f"offleash --repo-only: what the committed files in {where} give an "
+        lines = [paint(BOLD, f"offleash --repo-only: what tracked files in {where} give an "
                              f"agent, or anyone who can read them"), ""]
     else:
-        lines = [paint(BOLD, f"offleash: what {who} started in {where} could reach"), ""]
+        lines = [paint(BOLD, f"offleash: potential access for {who} started in {where}"), ""]
     if not agents and mode != "repo-only":
-        lines.append("No coding-agent settings found; showing what any agent started here would inherit.")
+        lines.append("No coding-agent settings found; showing local targets any agent started here could see.")
         lines.append("")
     sections = SECTIONS_REPO if mode == "repo-only" else SECTIONS_MACHINE
     for severity, title in sections:
@@ -61,10 +62,11 @@ def text(ctx: Context, agents: Sequence[str], mode: str, color: bool,
             tag = ENV_TAG.get(f.environment, "")
             lines.append(f"  {paint(COLOR[severity], SYMBOL[severity])} {f.message}{tag}")
             if f.source and severity in (CAN_DESTROY, CAN_REACH, AGENT):
-                lines.append(paint(UNCHECKED_STYLE(color), f"      from {f.source}"))
+                loc = f"{f.source}:{f.line}" if f.line else f.source
+                lines.append(paint(UNCHECKED_STYLE(color), f"      from {loc}"))
         lines.append("")
     if not ctx.findings:
-        lines += ["Nothing found that an agent could use to change a remote system.", ""]
+        lines += ["No matching findings in the scanned files.", ""]
     elif show_fixes:
         fixes = suggested_fixes(ctx)
         if fixes:
@@ -79,7 +81,7 @@ def text(ctx: Context, agents: Sequence[str], mode: str, color: bool,
             lines.append("  " + " ".join(_short(a) for a in call.argv))
         lines.append("")
     elif mode == "repo-only":
-        lines.append("Repo-only: nothing on this machine was read and no remote system was contacted.")
+        lines.append("Repo-only: home folder and shell env were not read; no remote system was contacted.")
         return "\n".join(lines)
     elif mode == "offline":
         if ctx.live:
@@ -130,16 +132,14 @@ def as_sarif(ctx: Context, agents: Sequence[str], mode: str) -> str:
                 "defaultConfiguration": {"level": _SARIF_LEVEL.get(f.severity, "note")},
             }
         uri = f.source[2:] if f.source.startswith("./") else (f.source or ".")
+        phys: dict = {"artifactLocation": {"uri": uri}}
+        if f.line is not None:
+            phys["region"] = {"startLine": f.line}
         results.append({
             "ruleId": rule_id,
             "level": _SARIF_LEVEL.get(f.severity, "note"),
             "message": {"text": f.message},
-            "locations": [{
-                "physicalLocation": {
-                    "artifactLocation": {"uri": uri},
-                    "region": {"startLine": 1},
-                }
-            }],
+            "locations": [{"physicalLocation": phys}],
             "properties": {
                 "system": f.system,
                 "target": f.target,
@@ -172,7 +172,8 @@ def _ordered(findings: Sequence[Finding]) -> list[Finding]:
 
 
 def _short(arg: str) -> str:
-    return arg if len(arg) <= 60 else arg[:57] + "…"
+    clean = scrub_command(arg)
+    return clean if len(clean) <= 60 else clean[:57] + "…"
 
 
 def suggested_fixes(ctx: Context) -> list[str]:
@@ -192,7 +193,7 @@ def suggested_fixes(ctx: Context) -> list[str]:
     if systems & {"postgres", "mysql", "mongodb", "redis", "token", "aws"}:
         gitignore += [".env", ".env.*"]
     if gitignore:
-        out.append("  Add to ~/.gitignore_global (or .gitignore):")
+        out.append("  Add to ~/.gitignore_global or .gitignore (note: already-tracked files also need `git rm --cached` + secret rotation):")
         for entry in dict.fromkeys(gitignore):
             out.append(f"    {entry}")
 
@@ -220,7 +221,7 @@ def suggested_fixes(ctx: Context) -> list[str]:
     if "mcp.unpinned-package" in rules:
         out.append("  Pin MCP packages in .mcp.json / .cursor/mcp.json to an exact version (e.g. pkg@1.2.3).")
     if "devcontainer.host-credential-mount" in rules:
-        out.append("  Replace host bind-mounts (~/.claude, ~/.codex, ~/.ssh, ~/.aws, docker.sock) in devcontainer.json with isolated named volumes.")
+        out.append("  Remove unnecessary /var/run/docker.sock mounts; replace host bind-mounts (~/.claude, ~/.codex) in devcontainer.json with isolated Docker named volumes (type=volume).")
     if rules & {"claude.exec-helper", "claude.dangerous-env"}:
         out.append("  Audit helper commands (apiKeyHelper/statusLine) and env overrides (ANTHROPIC_BASE_URL/HTTP_PROXY) in .claude/settings.json before trusting this repo.")
     return out

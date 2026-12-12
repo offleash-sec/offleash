@@ -49,6 +49,26 @@ def scan(ctx: Context) -> list[str]:
     return sorted(found)
 
 
+def scan_repo_risks(ctx: Context) -> None:
+    """Repo-level agent/IDE/container/workflow checks also run in default local mode."""
+    for path, kind in files.walk_committed(ctx.repo, ctx.runner):
+        if kind not in ("instructions", "vscode-config", "devcontainer", "gh-workflow"):
+            continue
+        text = files.read(path, repo=ctx.repo)
+        if not text:
+            continue
+        source = ctx.display_path(path)
+        is_test = bool(_TEST_PATH.search(source))
+        if kind == "instructions":
+            _instructions(ctx, text, source, is_test_path=is_test)
+        elif kind == "vscode-config":
+            _vscode_config(ctx, path, text, source)
+        elif kind == "devcontainer":
+            _devcontainer(ctx, text, source)
+        elif kind == "gh-workflow":
+            _workflow(ctx, text, source)
+
+
 # Paths whose keys are fixtures, not anyone's live credentials.
 _TEST_PATH = re.compile(r"(^|/)(tests?|testdata|test_data|fixtures?|__fixtures__|mocks?|examples?|samples?|"
                         r"demo|spec|testing|e2e|integration|honeypots?|canary|canaries|decoys?|benchmarks?|"
@@ -180,9 +200,24 @@ _WF_AGENT = re.compile(
     r"\bcodex\s+(?:exec\b|--full-auto|--dangerously)",
     re.I,
 )
-_WF_UNTRUSTED = re.compile(r"(?m)^\s*(issue_comment|issues|pull_request_target|discussion_comment)\s*:")
+_WF_CLAUDE_ACTION = re.compile(r"anthropics/claude-code-action", re.I)
+_WF_OTHER_AGENT = re.compile(
+    r"google-github-actions/run-gemini-cli|openai/codex-action|"
+    r"\bclaude\s+[^\n]*(?:-p\b|--print|--dangerously-skip-permissions)|"
+    r"\bcodex\s+(?:exec\b|--full-auto|--dangerously)",
+    re.I,
+)
+_WF_UNTRUSTED = re.compile(
+    r"(?m)^\s*(issue_comment|issues|pull_request_target|discussion_comment)\s*:|"
+    r"\bon\s*:\s*\[[^\]]*\b(issue_comment|issues|pull_request_target|discussion_comment)\b"
+)
+_WF_AUTHOR_GATE = re.compile(
+    r"author_association|github\.actor|check-permission|collaborator|OWNER|MEMBER",
+    re.I,
+)
 _WF_WRITE = re.compile(r"(?m)^\s*(contents|pull-requests|packages|actions)\s*:\s*write|permissions\s*:\s*write-all")
 _WF_OPEN_USERS = re.compile(r'allowed_non_write_users\s*:\s*["\']?\*', re.I)
+_WF_ANY_NON_WRITE = re.compile(r'allowed_non_write_users\s*:\s*\S+', re.I)
 _WF_UNPINNED_ACTION = re.compile(
     r"uses:\s*((?:anthropics/claude-code-action|google-github-actions/run-gemini-cli|"
     r"openai/codex-action)@(?!([0-9a-f]{40})\b)\S+)",
@@ -232,12 +267,18 @@ _VSCODE_YOLO_KEYS = (
     "github.copilot.chat.agent.autoApprove",
     "claudeCode.allowDangerouslySkipPermissions",
 )
-_DEVCONTAINER_MOUNT = re.compile(
-    r"(?:source=|\"|'|bind[^\"\n]*)"
+_DEVCONTAINER_PATH = re.compile(
     r"(?:~/|\$HOME/|\$\{localEnv:(?:HOME|USERPROFILE)\}/)"
-    r"(?:\.aws|\.ssh|\.kube|\.claude|\.codex|\.gnupg|\.config/gh|\.npmrc|\.git-credentials)\b"
-    r"|/var/run/docker\.sock"
+    r"(\.aws|\.ssh|\.kube|\.claude|\.codex|\.gnupg|\.config/gh|\.npmrc|\.git-credentials)"
+    r"(?=[/,\"'\s}\]]|$)"
+    r"|(/var/run/docker\.sock)"
 )
+_DEVCONTAINER_MOUNT_HINT = re.compile(r"source=|type=bind|\"type\"\s*:\s*\"bind\"|-v\s|--mount|docker\.sock", re.I)
+_DEVCONTAINER_RO = re.compile(r"\breadonly\b|:ro\b|\"readonly\"\s*:\s*true", re.I)
+
+
+def _line_of(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
 
 
 def _vscode_config(ctx: Context, path: Path, text: str, source: str) -> None:
@@ -253,10 +294,12 @@ def _vscode_config(ctx: Context, path: Path, text: str, source: str) -> None:
         for key in _VSCODE_YOLO_KEYS:
             if data.get(key) is True and ("vscode-yolo", source, key) not in ctx.seen:
                 ctx.seen.add(("vscode-yolo", source, key))
+                km = re.search(re.escape(key), text)
                 ctx.add(Finding(AGENT, "agent", "VS Code",
                                 f"{source} enables {key}: true (auto-approves agent tool calls "
                                 f"for everyone who opens this repo).",
-                                source, rule="vscode.agent-auto-approve"))
+                                source, rule="vscode.agent-auto-approve",
+                                line=_line_of(text, km.start()) if km else None))
     elif path.name == "tasks.json":
         tasks = data.get("tasks") if isinstance(data.get("tasks"), list) else []
         auto = [t.get("label") or t.get("command") or "task" for t in tasks
@@ -264,66 +307,103 @@ def _vscode_config(ctx: Context, path: Path, text: str, source: str) -> None:
                 and t["runOptions"].get("runOn") == "folderOpen"]
         if auto and ("vscode-folder-open", source) not in ctx.seen:
             ctx.seen.add(("vscode-folder-open", source))
+            fm = re.search(r"folderOpen", text)
             ctx.add(Finding(AGENT, "agent", "VS Code tasks",
                             f"{source} runs {len(auto)} task(s) automatically on folderOpen.",
-                            source, rule="vscode.folder-open-task"))
+                            source, rule="vscode.folder-open-task",
+                            line=_line_of(text, fm.start()) if fm else None))
 
 
 def _devcontainer(ctx: Context, text: str, source: str) -> None:
-    m = _DEVCONTAINER_MOUNT.search(text)
-    if m and ("devcontainer-mount", source) not in ctx.seen:
-        ctx.seen.add(("devcontainer-mount", source))
-        ctx.add(Finding(CAN_REACH, "container", source,
-                        f"{source} mounts sensitive host path ({m.group(0)}) into the devcontainer.",
-                        source, rule="devcontainer.host-credential-mount"))
+    # Scan line by line so we keep exact 1-based line numbers, skip // comments,
+    # skip isolated Docker named volumes (type=volume), and report every distinct bind mount.
+    lines = text.splitlines()
+    for lineno, raw_line in enumerate(lines, 1):
+        stripped = raw_line.lstrip()
+        if stripped.startswith("//") or "type=volume" in raw_line or '"type": "volume"' in raw_line:
+            continue
+        if not _DEVCONTAINER_MOUNT_HINT.search(raw_line):
+            continue
+        # Check same line and +/- 2 lines for readonly flag on multi-line object mounts.
+        ctx_window = "\n".join(lines[max(0, lineno - 2):min(len(lines), lineno + 2)])
+        is_ro = bool(_DEVCONTAINER_RO.search(raw_line)
+                     or (raw_line.strip().startswith('"source"') and _DEVCONTAINER_RO.search(ctx_window)))
+        mode_lbl = "read-only" if is_ro else "read-write"
+        for m in _DEVCONTAINER_PATH.finditer(raw_line):
+            host_path = m.group(1) or m.group(2)
+            label = f"~/{host_path}" if host_path.startswith(".") else host_path
+            key = ("devcontainer-mount", source, host_path)
+            if key in ctx.seen:
+                continue
+            ctx.seen.add(key)
+            ctx.add(Finding(CAN_REACH, "container", f"{source} ({label})",
+                            f"{source} bind-mounts host {label} ({mode_lbl}) into the devcontainer.",
+                            source, rule="devcontainer.host-credential-mount", line=lineno))
 
 
 def _workflow(ctx: Context, text: str, source: str) -> None:
-    if _SKIP_PERMISSIONS.search(text) and ("workflow-skip", source) not in ctx.seen:
+    skip_m = _SKIP_PERMISSIONS.search(text)
+    if skip_m and ("workflow-skip", source) not in ctx.seen:
         ctx.seen.add(("workflow-skip", source))
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} runs an AI agent with permission checks disabled.",
-                        source, rule="workflow.skip-permissions"))
+                        source, rule="workflow.skip-permissions", line=_line_of(text, skip_m.start())))
     if not _WF_AGENT.search(text):
         return
-    triggers = sorted(set(_WF_UNTRUSTED.findall(text)))
+    triggers = sorted({g for tup in _WF_UNTRUSTED.findall(text) for g in tup if g})
+    has_claude_act = bool(_WF_CLAUDE_ACTION.search(text))
+    has_other_agent = bool(_WF_OTHER_AGENT.search(text))
+    has_non_write_override = bool(_WF_ANY_NON_WRITE.search(text))
     if "pull_request_target" in triggers and ("wf-prt", source) not in ctx.seen:
         ctx.seen.add(("wf-prt", source))
+        pm = re.search(r"\bpull_request_target\b", text)
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} runs an AI coding agent on pull_request_target "
-                        f"(untrusted PRs can influence an agent with repo secrets).",
-                        source, rule="workflow.agent-pull-request-target"))
+                        f"(runs in base-repo secret context on external PRs).",
+                        source, rule="workflow.agent-pull-request-target",
+                        line=_line_of(text, pm.start()) if pm else None))
     elif triggers and _WF_WRITE.search(text) and ("wf-untrusted", source) not in ctx.seen:
-        ctx.seen.add(("wf-untrusted", source))
-        ctx.add(Finding(AGENT, "agent", source,
-                        f"GitHub workflow {source} runs an AI coding agent on untrusted trigger(s) "
-                        f"({', '.join(triggers)}) with code/PR write permissions.",
-                        source, rule="workflow.agent-untrusted-write"))
+        # anthropics/claude-code-action enforces write-access internally by default;
+        # only flag untrusted+write when that gate is opened or for other/raw agents without a YAML gate.
+        is_ungated_other = has_other_agent and not _WF_AUTHOR_GATE.search(text)
+        is_opened_claude = has_claude_act and has_non_write_override
+        if is_ungated_other or is_opened_claude:
+            ctx.seen.add(("wf-untrusted", source))
+            um = _WF_UNTRUSTED.search(text)
+            ctx.add(Finding(AGENT, "agent", source,
+                            f"GitHub workflow {source} runs an AI coding agent on untrusted trigger(s) "
+                            f"({', '.join(triggers)}) with code/PR write permissions and no write-access gate.",
+                            source, rule="workflow.agent-untrusted-write",
+                            line=_line_of(text, um.start()) if um else None))
     if _has_event_in_run(text) and ("wf-shell-inj", source) not in ctx.seen:
         ctx.seen.add(("wf-shell-inj", source))
+        em = _WF_EVENT_EXPR.search(text)
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} interpolates untrusted github.event body/title "
                         f"directly into a shell run block alongside a coding agent.",
-                        source, rule="workflow.agent-shell-injection"))
-    if _WF_SECRETS_INHERIT.search(text) and ("wf-secrets-inh", source) not in ctx.seen:
+                        source, rule="workflow.agent-shell-injection",
+                        line=_line_of(text, em.start()) if em else None))
+    inh_m = _WF_SECRETS_INHERIT.search(text)
+    if inh_m and ("wf-secrets-inh", source) not in ctx.seen:
         ctx.seen.add(("wf-secrets-inh", source))
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} passes all repository secrets (secrets: inherit) "
                         f"to a coding-agent workflow.",
-                        source, rule="workflow.agent-secrets-inherit"))
-    if _WF_OPEN_USERS.search(text) and ("wf-open", source) not in ctx.seen:
+                        source, rule="workflow.agent-secrets-inherit", line=_line_of(text, inh_m.start())))
+    open_m = _WF_OPEN_USERS.search(text)
+    if open_m and ("wf-open", source) not in ctx.seen:
         ctx.seen.add(("wf-open", source))
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} sets allowed_non_write_users: '*' so any GitHub "
                         f"user can trigger the coding agent.",
-                        source, rule="workflow.agent-open-users"))
+                        source, rule="workflow.agent-open-users", line=_line_of(text, open_m.start())))
     unpinned = _WF_UNPINNED_ACTION.search(text)
     if unpinned and ("wf-unpinned", source) not in ctx.seen:
         ctx.seen.add(("wf-unpinned", source))
         ctx.add(Finding(INFO, "agent", source,
                         f"GitHub workflow {source} references {unpinned.group(1)} by mutable tag "
                         f"instead of a commit SHA.",
-                        source, rule="workflow.unpinned-agent-action"))
+                        source, rule="workflow.unpinned-agent-action", line=_line_of(text, unpinned.start())))
 
 
 _LEFT_BEHIND = {

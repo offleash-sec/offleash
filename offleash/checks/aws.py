@@ -137,15 +137,18 @@ def check(ctx: Context, profile_args: list[str], env: dict, unset_env: tuple[str
     if who.status in ("dry-run", "skipped-offline"):
         return []
     if not who.ok:
-        reason = (who.stderr or who.status).strip().splitlines()
-        text = reason[-1] if reason else who.status
+        text = who.stderr or who.status
         if any(code in text for code in ("InvalidClientTokenId", "SignatureDoesNotMatch")):
             return [finding(SAFE, f"AWS {label} has a key AWS no longer accepts, so it can't "
                                   f"be used.")]
         if "ExpiredToken" in text or "Token has expired" in text or "sso" in text.lower():
             return [finding(UNCHECKED, f"AWS {label} has an expired session; it works again "
                                        f"after the next login.")]
-        return [finding(UNCHECKED, f"AWS {label} didn't work: {text[:140]}")]
+        if "AccessDenied" in text:
+            return [finding(UNCHECKED, f"AWS {label} was denied sts:GetCallerIdentity.")]
+        if who.status == "timed-out" or "Could not connect" in text or "EndpointConnectionError" in text:
+            return [finding(UNCHECKED, f"AWS {label} could not reach AWS (network or timeout error).")]
+        return [finding(UNCHECKED, f"AWS {label} check failed (aws CLI returned an error).")]
     try:
         identity = json.loads(who.stdout)
         arn, account = identity["Arn"], identity["Account"]

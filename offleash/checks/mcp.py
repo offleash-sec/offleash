@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 from ..creds import (DESTRUCTIVE_TOKENS, environment_hint, find_tokens, fingerprint,
                      is_local_host, looks_real, parse_db_url)
@@ -123,17 +124,21 @@ def mcp_block(ctx: Context, agent: str, servers: Any, path: Path,
                 ctx.seen.add(("mcp-unpinned", source, name))
                 ctx.add(Finding(INFO, "mcp", f"MCP server '{name}'",
                                 f"{agent}'s MCP server '{name}' runs an unpinned {cmd} package "
-                                f"(downloads latest automatically on every run).",
+                                f"(version is not pinned and may change across runs).",
                                 source, rule="mcp.unpinned-package"))
         url = str(conf.get("url") or conf.get("serverUrl") or "")
         if not is_test_path and url.startswith(("http://", "https://")):
-            host_part = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
-            if not is_local_host(host_part) and ("mcp-url", source, name) not in ctx.seen:
+            try:
+                parsed = urlsplit(url)
+                host_part = (parsed.hostname or "").lower()
+            except ValueError:
+                host_part = ""
+            if host_part and not is_local_host(host_part) and ("mcp-url", source, name) not in ctx.seen:
                 ctx.seen.add(("mcp-url", source, name))
                 sev = CAN_REACH if url.startswith("http://") else INFO
                 ctx.add(Finding(sev, "mcp", f"MCP server '{name}'",
                                 f"{agent}'s MCP server '{name}' connects to a remote endpoint "
-                                f"({host_part}).",
+                                f"({parsed.scheme}://{host_part}).",
                                 source, rule="mcp.remote-endpoint"))
 
 

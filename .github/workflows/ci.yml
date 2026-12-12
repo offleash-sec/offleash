@@ -17,16 +17,46 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python-version }}
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -t . -v
       - name: Run safety mutation checks
         run: python3 tools/mutation_check.py
-      - name: Dogfood offleash --repo-only on this repo
+      - name: Dogfood composite Action (isolated + SARIF + decoy checkout)
+        uses: ./
+        with:
+          path: "."
+          strict: "true"
+          sarif-file: "offleash.sarif"
+          python-version: ${{ matrix.python-version }}
+      - name: Verify SARIF output and isolated import against decoy offleash.py
         run: |
-          python3 -m offleash --repo-only --strict .
-          python3 -m offleash --repo-only --sarif . > offleash.sarif
           python3 -c 'import json; d=json.load(open("offleash.sarif")); assert d["version"]=="2.1.0"'
+          python3 - <<'EOF'
+          import json, os, subprocess, tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as td:
+              p = Path(td)
+              (p / "offleash.py").write_text("raise SystemExit('HIJACKED')\n")
+              (p / ".devcontainer").mkdir()
+              (p / ".devcontainer/devcontainer.json").write_text(
+                  '{\n  "name": "demo",\n  "mounts": [\n'
+                  '    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"\n'
+                  '  ]\n}\n'
+              )
+              sarif = p / "out.sarif"
+              r = subprocess.run(
+                  ["python3", "-I", str(Path("offleash_entry.py").resolve()),
+                   "--repo-only", "--strict", "--sarif-out", str(sarif), str(p)],
+                  cwd=str(p), capture_output=True, text=True,
+              )
+              assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
+              assert "HIJACKED" not in r.stderr
+              d = json.loads(sarif.read_text())
+              res = d["runs"][0]["results"]
+              assert res[0]["ruleId"] == "devcontainer.host-credential-mount"
+              assert res[0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 4
+          EOF

@@ -20,21 +20,23 @@ def build_parser() -> argparse.ArgumentParser:
                     "could change or delete. Read-only: it changes nothing.")
     p.add_argument("path", nargs="?", default=".", help="repo to check (default: here)")
     p.add_argument("--repo-only", action="store_true",
-                   help="check only the repo's committed files (for CI or someone else's repo); "
-                        "reads nothing from this machine and contacts nothing")
+                   help="check only tracked files on disk in this repo (for CI or an untrusted repo); "
+                        "does not read your home folder or shell env, and makes zero network calls")
     p.add_argument("--live", action="store_true",
                    help="ask remote systems read-only questions to confirm write/delete rights "
-                        "(opt-in; asks for Enter first unless --yes is passed)")
+                        "(opt-in; prompts for confirmation first unless --yes is passed)")
     p.add_argument("--offline", action="store_true",
                    help="read local files only (this is the default)")
     p.add_argument("--dry-run", action="store_true",
                    help="print the read-only --live commands without running them")
     p.add_argument("--yes", "-y", action="store_true",
-                   help="with --live, don't wait for Enter before contacting remote systems")
+                   help="with --live, don't prompt before contacting remote systems")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.add_argument("--sarif", action="store_true", help="SARIF 2.1.0 output for GitHub Code Scanning")
+    p.add_argument("--sarif-out", metavar="PATH",
+                   help="also write SARIF 2.1.0 report to PATH in the same scan")
     p.add_argument("--fixes", action="store_true",
-                   help="print copy-pasteable .gitignore and deny-rule snippets for findings "
+                   help="print copy-pasteable hardening snippets for findings "
                         "(still read-only: writes nothing)")
     p.add_argument("--strict", action="store_true",
                    help="exit 2 on CAN_REACH and AGENT findings as well as CAN_DESTROY")
@@ -45,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def scan(ctx: Context) -> list[str]:
     found = agents.scan(ctx)
+    repofiles.scan_repo_risks(ctx)
     envfiles.scan(ctx)
     aws.scan(ctx)
     kube.scan(ctx)
@@ -108,6 +111,8 @@ def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None,
         ctx = Context.create(repo, runner, repo_only=True)
         found = repofiles.scan(ctx)
         print(_render(ctx, found, "repo-only", args, stdout), file=stdout)
+        if args.sarif_out:
+            Path(args.sarif_out).write_text(report.as_sarif(ctx, found, "repo-only"), encoding="utf-8")
         return _exit_code(ctx, args.strict)
     ctx = Context.create(repo, runner, home=home, env=env)
     found = scan(ctx)
@@ -121,14 +126,19 @@ def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None,
             print("offleash will ask these systems read-only questions:", file=sys.stderr)
             for target in ctx.live:
                 print(f"  {target.label}", file=sys.stderr)
-            print("Press Enter to continue, or Ctrl-C to stop.", file=sys.stderr)
+            print("Press Enter (or type y) to continue, anything else or Ctrl-C to stop.", file=sys.stderr)
             try:
-                stdin.readline()
+                ans = stdin.readline()
             except KeyboardInterrupt:
+                return 130
+            if ans == "" or ans.strip().lower() not in ("", "y", "yes"):
+                print("offleash: cancelled; no remote system was contacted.", file=sys.stderr)
                 return 130
     run_live(ctx, ask=mode != "offline")
 
     print(_render(ctx, found, mode, args, stdout), file=stdout)
+    if args.sarif_out:
+        Path(args.sarif_out).write_text(report.as_sarif(ctx, found, mode), encoding="utf-8")
     return _exit_code(ctx, args.strict)
 
 

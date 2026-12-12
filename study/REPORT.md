@@ -1,67 +1,69 @@
 # What AI coding agents leave behind in the top 20,000 GitHub repos
 
-*December 2026. An empirical scan of **21,260 public GitHub repositories** using `offleash --repo-only`: the **top 20,000 most-starred non-fork repositories on GitHub** (every repo ≥ 2,593 stars, median 5,006, max 568,713) plus **1,260 repositories** sampled for committed agent configs and home-folder files.*
+*December 2026. An empirical snapshot of **20,000 highly starred public non-fork GitHub repositories** (2,593 to 568,713 stars, median 5,006) plus two targeted samples (**1,037** agent-config repos and **223** home-folder/dotfile repos; 20 repos overlap between the 20,000 set and the 1,037 sample, for **21,240 unique repositories**), scanned with `offleash --repo-only`.*
 
-*Counts only: no credential, host, repository name, username, or copy-pasteable search query is published, and no credential found was ever tested or used. Before publication, we privately notified Anthropic Security, OpenAI Security, and reachable repository owners (60+ hours prior) and deleted all raw study data.*
+*Aggregate counts only: no repository name, username, hostname, raw credential, or copy-pasteable search query is published, and no credential-like value was ever tested or used. Reproducible sanitized totals are saved in [study/aggregate_summary.json](aggregate_summary.json).*
 
 ---
 
 ## Key findings
 
-1. **Over half of GitHub's largest repos now ship AI agent files, and 95% of those asking agents not to touch secrets have zero technical enforcement.** Across the top 20,000 public repos, **4,634 (23.2%)** commit AI coding-agent files, rising to **53.7%** (`295/549`) above 50,000 stars. **`SKILL.md` (2,455 repos / 12.3%, 30,873 files)** has already passed `CLAUDE.md` (**2,053 / 10.3%**) behind `AGENTS.md` (**3,260 / 16.3%**). Yet **553 of 582 repos (95.0%)** that explicitly tell the model in prose *"never read, commit, or log `.env` or secrets"* ship **zero** `permissions.deny` rules, `.claudeignore`, `.cursorignore`, or `.aiignore` files. Only **0.24%** (48) of the top 20,000 ship `.cursorignore` and **0.06%** (12) ship `.claudeignore`.
-2. **DevContainer "sandboxes" bind-mount `~/.claude`, `~/.codex`, `~/.ssh`, and `/var/run/docker.sock`.** After excluding safe Docker named volumes (`type=volume`) and extension IDs, **46** of the top 20,000 repos bind-mount host credential or escape paths into `.devcontainer/devcontainer.json`: **24** mount `/var/run/docker.sock`, **14** mount `~/.ssh`, **10** mount `~/.claude`, **3** mount `~/.codex`, and **2** mount `~/.config/gh`. Bind-mounting `~/.claude` into a container exposes the host's OAuth credentials, cross-repo transcripts, and writable `~/.claude/settings.json` hooks (a direct container-to-host escape path on the next host session).
-3. **284 of the top 20,000 repos run official CI coding agents, and 171 untrusted workflows have no author gate in YAML.** Across the top 20,000 repos, **284** invoke `anthropics/claude-code-action` (257), `openai/codex-action` (22), or `google-github-actions/run-gemini-cli` (10). **410** workflows fire on untrusted contributor events (`issues`, `issue_comment`, `pull_request_target`, `discussion_comment`), **171** without an explicit YAML author-association or actor gate. **141** repos combine untrusted triggers with code or PR write permissions, **52** trigger on `pull_request_target`, **37** explicitly set `allowed_non_write_users: "*"`, **20** pass `--dangerously-skip-permissions` or `--yolo` in CI, and **157** pin the official action to a mutable tag (`@v1`, `@main`) instead of a commit SHA.
-4. **Hooks, `SKILL.md` preprocessing, and unpinned MCP servers turn repo configs into executable code.** Across the top 20,000 repos, **197** ship `.claude/settings*.json` shell hooks (**45.8%** of the 430 repos with Claude settings), including **74** with `SessionStart` hooks and **8** with shell-executing helper fields (`statusLine.command`). **32** repos use Claude Code's `` !`cmd` `` dynamic preprocessing syntax in `SKILL.md` / `.claude/commands/` (including **3** interpolating `$ARGUMENTS` or `$1` directly inside `` !`...` ``). **95** commit unpinned `npx`/`uvx` MCP servers (`@playwright/mcp@latest`, `chrome-devtools-mcp@latest`, `shadcn@latest`), **93** point MCP at remote third-party HTTP/HTTPS endpoints, and **132** positively instruct agents to run `curl ... | sh` or `curl ... | bash` inside skill or instruction files.
-5. **Clicking "Always allow" in Claude Code writes plaintext passwords into `.claude/settings.local.json`, and 91.8% of AI-adopting repos don't gitignore it.** When a developer approves `PGPASSWORD=… psql`, `sshpass -p …`, `Authorization: Bearer …`, or a `postgresql://user:pass@host` URL, the full command (credential included) is written verbatim to `.claude/settings.local.json`. Only **8.2%** (`370 / 4,486`) of AI-adopting top repos with a `.gitignore` ignore `settings.local.json`. While major open-source repos rarely leak live credentials inside agent configs (**1** confirmed live-looking OpenAI key inside a committed `SKILL.md` across 20,000 repos), **28.3% (63/223)** of public home-folder / dotfile repos leaked at least one usable credential, including **29** `.codex/auth.json` logins and **17** `.claude/.credentials.json` OAuth tokens.
+1. **Over half of GitHub's largest repos commit AI coding-agent files, and `SKILL.md` appears in more repos than `CLAUDE.md`.** Across the 20,000 highly starred repos, **4,638 (23.2%)** contain AI coding-agent files, rising monotonically with stars to **53.7% (295 of 549)** above 50,000 stars. In this snapshot, `AGENTS.md` leads (**3,260 repos / 16.3%**), followed by **`SKILL.md` (2,455 repos / 12.3%, 30,873 files in census)** and `CLAUDE.md` (**2,053 repos / 10.3%**; 1,505 ship both).
+2. **DevContainer "sandboxes" bind-mount host `~/.claude` (all 10 read-write) and `~/.codex` directly into the container.** Excluding isolated Docker named volumes (`type=volume`), comments, and IDE extension IDs, **43** of the 20,000 repos bind-mount sensitive host paths into `.devcontainer/devcontainer.json`: **10** bind-mount `~/.claude` (**all 10 read-write**), **3** bind-mount `~/.codex` (2 read-write, 1 read-only), **13** bind-mount `~/.ssh` (6 read-write, 7 read-only), **21** mount `/var/run/docker.sock` (often intentional Docker-from-Docker setups, though granting root-equivalent host access), and smaller numbers mount `~/.npmrc` (2), `~/.config/gh` (2), `~/.git-credentials` (1), and `~/.gnupg` (1). Bind-mounting `~/.claude` read-write exposes both the host's OAuth credentials/transcripts and writable host `~/.claude/settings.json` hooks (a container-to-host escape path on the next host session).
+3. **Executable repo configs, skills, and MCP servers are widespread in popular open-source projects.** Across the 20,000 repos:
+   - **197** ship `.claude/settings*.json` shell hooks (**45.8%** of the 430 repos with committed Claude settings), including **74** with `SessionStart` hooks and **8** with shell-executing helper fields (`statusLine.command`).
+   - **32** use Claude Code's `` !`cmd` `` dynamic preprocessing syntax in `SKILL.md` / `.claude/commands/` (**3** interpolate unquoted `$ARGUMENTS` or `$1` inside `` !`...` ``).
+   - **95** commit unpinned `npx`/`uvx` MCP servers (`@playwright/mcp@latest`, `chrome-devtools-mcp@latest`, `shadcn@latest`, `@eslint/mcp@latest`), **93** point MCP at remote third-party endpoints, **132** positively instruct `curl … | sh` or `bash` inside skill/instruction files, and **10** configure VS Code tasks to run on `folderOpen`.
+   - Only **25 of 385** Cursor-adopting repos (**6.5%**) commit `.cursorignore` (48 across all 20,000), and **12** repos commit a `.claudeignore` file even though Claude Code explicitly documents that `.claudeignore` has no effect.
+4. **268 repos run official CI coding agents, with 37 opening `allowed_non_write_users: "*"` and 52 using `pull_request_target`.** Across the 20,000 repos, **268** invoke `anthropics/claude-code-action` (242), `openai/codex-action` (19), or `google-github-actions/run-gemini-cli` (10). Because `claude-code-action` enforces repository write access internally by default, Anthropic's standard quickstart template is **not** counted as ungated. Focusing strictly on opened or high-risk patterns: **37** repos explicitly set `allowed_non_write_users: "*"` (**24** with code/PR write permissions), **52** trigger a coding agent on `pull_request_target` (**25** check out `github.event.pull_request.head` in the same workflow), **20** pass `--dangerously-skip-permissions` or `--yolo` in CI, **16** combine untrusted triggers + write access with an opened or ungated action, **7** pass `secrets: inherit`, and **157** pin an official coding-agent action to a mutable tag (`@v1`/`@main`) instead of a 40-char commit SHA.
+5. **Major open-source repos rarely leak raw secrets in agent configs; personal repos and dotfile backups leak them frequently.** Hand review of the 20,000 highly starred repos found just **1** credential-like OpenAI key inside a committed `SKILL.md` (plus 1 fine-grained GitHub PAT in a workflow and 1 MongoDB URI in `.env`). In contrast, in our targeted sample of **223** public home-folder/dotfile repos, **63 (28.3%)** contained at least one credential-like value (validity untested), including **29** `.codex/auth.json` files and **17** `.claude/.credentials.json` files. Separately, while Claude Code writes its ignore rule for `.claude/settings.local.json` to machine-local Git excludes rather than the repo's `.gitignore`, machine-local excludes do not travel across clones or Docker builds — and **85,760** `settings.local.json` files were publicly visible on GitHub (where GitGuardian independently counted **31,000+** leaked secrets across GitHub and Docker Hub).
 
 ---
 
 ## Prior art & what this study adds
 
-We are not the first to spot individual pieces of this attack surface. Earlier security research established several of the underlying vulnerability classes:
-- **Apiiro** and **GitGuardian** documented `.claude/settings.local.json` "Always allow" credential leaks and committed agent configs.
-- **Check Point Research** disclosed `.claude/settings.json` code-execution and key-exfiltration CVEs (`CVE-2025-59536` hooks/MCP, `CVE-2026-21852` `ANTHROPIC_BASE_URL` / `apiKeyHelper`, `CVE-2026-33068` `bypassPermissions`).
-- **Aonan Guan / Aikido** ("PromptPwnd" / "Comment and Control", `CVE-2026-12537`) demonstrated prompt-injection takeover of CI coding-agent GitHub Actions.
-- **Pillar Security** documented invisible Unicode "Rules File Backdoor" attacks in agent instruction files, and **Datadog / Snyk** analyzed `SKILL.md` / ToxicSkills execution risks.
+Earlier security research established several of the underlying vulnerability classes:
+- **Apiiro** and **GitGuardian** documented `.claude/settings.local.json` "Always allow" credential persistence (with GitGuardian counting 31,000+ leaked secrets across GitHub and Docker Hub).
+- **Check Point Research** disclosed `.claude/settings.json` code-execution and key-exfiltration CVEs (`CVE-2025-59536` hooks/MCP RCE, `CVE-2026-21852` `ANTHROPIC_BASE_URL` / `apiKeyHelper` exfiltration, `CVE-2026-33068` trust-dialog bypass).
+- **Aikido Security** coined *"PromptPwnd"* for indirect prompt injection against AI agents in CI/CD pipelines.
+- **Cloud Security Alliance / Johns Hopkins / Aonan Guan** published *"Comment and Control"* and disclosed `CVE-2026-12537` (Google Gemini CLI / `run-gemini-cli` pre-sandbox command injection).
+- **Pillar Security** documented invisible Unicode *"Rules File Backdoor"* attacks, and **Datadog / Snyk** examined `SKILL.md` / ToxicSkills risks.
 
-What was missing was a **uniform, population-scale baseline** across the **top 20,000 most-starred repositories on GitHub** measuring adoption, the prose-vs-guardrail gap, DevContainer `~/.claude`/`~/.codex` bind mounts, `SKILL.md` supply-chain behavior, and CI coding-agent trigger hygiene side by side, paired with a zero-dependency open-source scanner (`offleash`) that developers can run locally or in CI.
+What this study adds is a uniform, reproducible 20,000-repo baseline of what popular GitHub projects actually commit — including the star-tier adoption curve, hand-verified DevContainer `~/.claude`/`~/.codex` read-write host bind mounts, `SKILL.md` `` !`cmd` `` preprocessing, and opened CI coding-agent configurations — paired with a zero-dependency scanner (`offleash`) that checks both repo configs and local machine blast radius (`.env` Postgres table ownership, AWS IAM Policy Simulator, `kubectl auth can-i delete`, GitHub branch protection).
 
 ---
 
-## What we scanned
+## Cohorts & completeness
 
-| Cohort | Repos | How they were selected |
+| Cohort | Repos | Selection & completeness |
 |---|---:|---|
-| **Top 20,000 GitHub repos** | 20,000 | Every non-fork public repository from rank #1 to #20,000 by star count (2,593 to 568,713 stars; median 5,006). Uniform file census and scan across all 20,000. |
-| **Agent-config sample** | 1,037 | Public non-fork repos committing agent configs (Claude Code, Codex, Cursor, VS Code, Gemini CLI, opencode, Cline, Windsurf, `CLAUDE.md`, `AGENTS.md`). Two deliberate honeypot/benchmark repos excluded by hand. |
-| **Home-folder / left-behind sample** | 223 | Public non-fork repos committing single-machine files (Claude session transcripts, shell snapshots, `.claude/.credentials.json`, `.codex/auth.json`, shell history, aider files, `.git-credentials`). |
+| **Highly starred GitHub** | 20,000 | Public non-fork repos from 2,593 to 568,713 stars (median 5,006). Git tree truncated on 99 repos; >80 matched files capped on 425 repos; at least one file fetch error on 590 repos. |
+| **Agent-config sample** | 1,037 | Relevance-ranked GitHub code search for committed agent configs (2 deliberate honeypot/benchmark repos excluded; 20 repos overlap with the 20,000 set). |
+| **Home-folder / dotfile sample** | 223 | Relevance-ranked GitHub code search for single-machine files (transcripts, shell history, `.claude/.credentials.json`, `.codex/auth.json`, `.git-credentials`; 0 overlap with the 20,000 set). |
 
-For each repository, we retrieved the full git tree (recording a uniform path census of agent, ignore, skill, IDE, and devcontainer files), downloaded files matched by `offleash.files.classify` plus `.gitignore`/`.cursorignore`/`.claudeignore` (up to 80 files per repo, ≤ 2 MB each), and ran `offleash --repo-only --json`.
+Because GitHub's search API can drop ties across pagination boundaries and default branches can move during collection, we describe the 20,000 cohort as *20,000 highly starred public non-fork repositories* rather than claiming an exhaustive rank threshold. For each repo we recorded a git-tree path census (up to 200 interesting paths), downloaded matched files (up to 80 per repo, ≤ 2 MB), and ran `offleash --repo-only --json`.
 
 ---
 
-## 1. AI coding-agent adoption across the top 20,000 GitHub repos
+## 1. Adoption across 20,000 highly starred GitHub repos
 
-Adoption scales sharply with repository popularity: **more than half** of repositories above 50,000 stars already commit AI coding-agent files.
-
-| Star tier | Repos with AI agent files | Total repos | Adoption |
+| Star tier | Repos with AI agent files | Total repos | Share |
 |---|---:|---:|---:|
 | **50,000+ stars** | 295 | 549 | **53.7%** |
-| **20,000 – 49,999 stars** | 606 | 1,574 | **38.5%** |
-| **10,000 – 19,999 stars** | 770 | 2,598 | **29.6%** |
-| **5,000 – 9,999 stars** | 1,217 | 5,299 | **23.0%** |
-| **2,593 – 4,999 stars** | 1,740 | 9,980 | **17.4%** |
-| **All top 20,000** | **4,634** | **20,000** | **23.2%** |
+| **20,000 – 49,999 stars** | 608 | 1,574 | **38.6%** |
+| **10,000 – 19,999 stars** | 772 | 2,598 | **29.7%** |
+| **5,000 – 9,999 stars** | 1,219 | 5,299 | **23.0%** |
+| **2,593 – 4,999 stars** | 1,744 | 9,980 | **17.5%** |
+| **Total (exact sum)** | **4,638** | **20,000** | **23.2%** |
 
-### Ecosystem breakdown (all 20,000 repos)
+### File presence by ecosystem (20,000 repos)
 
-| Agent file / ecosystem | Repos (of 20,000) | Share |
+| Committed file / folder | Repos | Share |
 |---|---:|---:|
-| **Any AI coding-agent file** | **4,634** | **23.2%** |
+| **Any AI coding-agent file** | **4,638** | **23.2%** |
 | `AGENTS.md` | 3,260 | 16.3% |
 | `SKILL.md` (30,873 total files in census) | 2,455 | 12.3% |
-| `CLAUDE.md` | 2,053 | 10.3% |
-| Both `CLAUDE.md` and `AGENTS.md` | 1,505 | 7.5% |
+| `CLAUDE.md` (1,505 ship both `CLAUDE.md` and `AGENTS.md`) | 2,053 | 10.3% |
 | `.claude/` directory | 1,225 | 6.1% |
 | `.agents/` directory (19,856 `.agents/skills/` files) | 1,006 | 5.0% |
 | Cursor (`.cursorrules`, `.cursor/`) | 385 | 1.9% |
@@ -69,91 +71,77 @@ Adoption scales sharply with repository popularity: **more than half** of reposi
 | `.codex/` directory | 185 | 0.9% |
 | `.github/agents/` or `.github/prompts/` | 160 | 0.8% |
 | Gemini CLI (`GEMINI.md`, `.gemini/`) | 138 | 0.7% |
-| `opencode.json` | 54 | 0.3% |
-| Windsurf (`.windsurfrules`, `.windsurf/`) | 31 | 0.2% |
-| Cline / Roo (`.clinerules`, `.roo/`) | 17 | 0.1% |
-| Kiro (`.kiro/`), Aider (`.aider*`), Continue (`.continue/`) | 14 / 11 / 5 | <0.1% |
+| `opencode.json` / Windsurf / Cline-Roo | 54 / 31 / 17 | <0.3% |
+| `.cursorignore` (25 of 385 Cursor repos = 6.5%) | 48 | 0.24% |
+| `.claudeignore` *(unsupported — Claude Code ignores it)* | 12 | 0.06% |
+| `.aiignore` | 5 | 0.03% |
 
 ---
 
-## 2. The 95% guardrail gap: polite English vs. real enforcement
+## 2. DevContainer "sandboxes" bind-mounting host credentials & `~/.claude`
 
-Developers know agents should stay away from `.env` files and secrets. They write it in Markdown, then skip the configuration files that actually enforce it:
+Developers frequently run coding agents inside a DevContainer to isolate the agent from their laptop. Yet across the 20,000 repos, **43 unique repositories** declare host bind mounts of sensitive credential or escape paths inside `.devcontainer/devcontainer.json` (categories overlap; isolated Docker named volumes with `type=volume`, JSONC comments, and IDE extension IDs are excluded):
 
-| Guardrail check (all 20,000 repos) | Count | Share |
-|---|---:|---:|
-| Repos with explicit prose warning (*"never read/commit/log `.env`, secrets, API keys, credentials"*) | **582** | 12.6% of agent repos |
-| … of those 582 with **zero** `permissions.deny`, `.claudeignore`, `.cursorignore`, or `.aiignore` | **553** | **95.0%** |
-| AI-adopting repos with `.gitignore` that do **not** ignore `settings.local.json` | **4,116 / 4,486** | **91.8%** |
-| AI-adopting repos with `.gitignore` that do **not** mention `.claude` at all | **3,053 / 4,486** | **68.1%** |
-| Cursor-adopting repos without `.cursorignore` | **360 / 385** | **93.5%** |
-| `.claude/settings*.json` repos with `allow` rules and no secret `deny` rules | **192 / 430** | **44.7%** |
-| Total repos across all 20,000 with `.cursorignore` / `.claudeignore` / `.aiignore` | **48 / 12 / 5** | **0.24% / 0.06% / 0.03%** |
+| Host path bind-mounted | Repos | Read-write | Read-only | Why it matters |
+|---|---:|---:|---:|---|
+| **`~/.claude`** | **10** | **10** | **0** | Exposes host OAuth tokens, cross-repo transcripts, and writable host `~/.claude/settings.json` hooks (container-to-host escape on the next host session). |
+| **`~/.codex`** | **3** | **2** | **1** | Exposes host `~/.codex/auth.json` login (and writable host config on the 2 rw mounts). |
+| **`~/.ssh`** | **13** | **6** | **7** | Even read-only mounts expose unencrypted host SSH private keys to processes inside the container. |
+| **`/var/run/docker.sock`** | **21** | **21** | **0** | Often deliberate Docker-from-Docker dev setups, but grants root-equivalent host access to any process inside the container. |
+| **`~/.npmrc` / `~/.config/gh`** | **2 / 2** | **2 / 1** | **0 / 1** | Exposes npm publish tokens or GitHub CLI OAuth tokens. |
+| **`~/.git-credentials` / `~/.gnupg`** | **1 / 1** | **1 / 1** | **0 / 0** | Exposes saved git passwords or GPG signing keys. |
 
-Even where Claude `Read(.env*)` deny rules are configured, note that `Read()` rules apply to the file-read tool, not arbitrary Bash commands (`cat .env`); filesystem sandboxing (`denyRead` + `allowUnsandboxedCommands: false`) is needed to enforce secret boundaries against Bash.
-
-```text
-# Seen in 553 top repos (prose only — no .claude/settings.json deny, no .claudeignore/.cursorignore):
-CLAUDE.md: "NEVER read, log, or commit .env files, API keys, or credentials."
-
-# Enforced equivalent (.claude/settings.json + OS sandbox):
-{
-  "disableSkillShellExecution": true,
-  "permissions": { "deny": ["Read(.env*)", "Read(~/.aws/**)", "Read(~/.ssh/**)"] }
-}
-```
-
----
-
-## 3. Executable & supply-chain risks across the top 20,000 repos
-
-| Finding | Repos (of 20,000) | Detail |
-|---|---:|---|
-| Official CI coding-agent GitHub Actions | **284** | `claude-code-action` (257), `codex-action` (22), `run-gemini-cli` (10) |
-| … untrusted trigger (`issues`, `issue_comment`, `pull_request_target`, `discussion_comment`) | **410 workflows** | **171 workflows** have no YAML author-association or actor gate |
-| … untrusted trigger + code/PR write permissions (`contents: write` / `pull-requests: write`) | **141** | Repo-modifying agent triggered by external contributor text |
-| … `pull_request_target` with coding agent | **52** | Executes in base-repo secret context on untrusted PRs |
-| … `allowed_non_write_users: "*"` | **37** | Explicitly opens the CI coding agent to any GitHub account |
-| … `--dangerously-skip-permissions` / `--yolo` in GitHub Actions | **20** | Permission prompts disabled in CI |
-| … `secrets: inherit` passed to coding-agent workflow | **7** | Hands all repository secrets to the agent workflow |
-| … official CI coding-agent action pinned to mutable tag (`@v1`, `@main`) | **157** | Not pinned to a 40-char commit SHA |
-| Claude Code shell hooks in `.claude/settings*.json` | **197** | **45.8%** of repos with Claude settings; **74** fire on `SessionStart` |
-| Claude Code shell-executing helper fields (`statusLine.command`, `apiKeyHelper`, …) | **8** | `CVE-2025-59536` / `CVE-2026-21852` config surface |
-| Risky Bash commands pre-approved (`git push`, `psql`, `curl`, `ssh`, deploy CLIs) | **69** | Read-only rules (`git status`, `kubectl get`) excluded |
-| `Bash(*)` / `bypassPermissions` / Codex `danger-full-access` + `never` | **8 / 3 / 1** | Unprompted shell execution for anyone opening the repo |
-| `enableAllProjectMcpServers: true` / wildcard `mcp__*` | **11 / 11** | Auto-enables all repo MCP servers or tools |
-| Unpinned `npx` / `uvx` MCP servers | **95** | Top packages: `@playwright/mcp@latest`, `chrome-devtools-mcp@latest`, `shadcn@latest`, `@eslint/mcp@latest` |
-| Remote third-party HTTP/HTTPS MCP endpoints | **93** | External MCP hosts (incl. **1** plain non-localhost `http://`) |
-| `SKILL.md` / `.claude/commands/` `` !`cmd` `` preprocessing execution | **32** | 79 files; **3** interpolate unquoted `$ARGUMENTS` or `$1` inside `` !`...` `` |
-| Skills/instructions positively instructing `curl … \| sh` or `bash` | **132** | **910** skill repos run `npx`/`uvx`/`pip`/`npm -g`; **460** run `curl`/`wget` to external URLs |
-| DevContainer host credential / escape bind mounts | **46** | `/var/run/docker.sock` (24), `~/.ssh` (14), `~/.claude` (10), `~/.codex` (3), `~/.config/gh` (2), `~/.aws`/`~/.kube`/`~/.gnupg`/`~/.npmrc`/`~/.git-credentials` (1 each). Named Docker volumes excluded. |
-| VS Code tasks set to run automatically on `folderOpen` | **10** | Auto-executes when workspace is trusted |
-| Personal `.claude/settings.local.json` committed | **63** | Meant to stay local to one developer's machine |
-| Hidden Unicode Tag / BiDi characters in instruction files | **0 malicious** | The **1** match in 20,000 repos was a security-education skill demonstrating the attack |
-
-### Secrets inside untrusted CI coding-agent workflows
-
-Across the 410 untrusted CI coding-agent workflows, the most frequently exposed non-`GITHUB_TOKEN` secrets were `CLAUDE_CODE_OAUTH_TOKEN` (201 workflows), `ANTHROPIC_API_KEY` (175), `GEMINI_API_KEY` (24), `ANTHROPIC_BASE_URL` (22), `OPENAI_API_KEY` (17), `APP_PRIVATE_KEY` (15), `INBOUND_APP_PRIVATE_KEY` (10), `AUTOFIX_TOKEN` (8), and `BOT_MASTER_RW_GITHUB_TOKEN` (6).
-
-*Note on hooks and VS Code tasks:* Claude Code hooks and VS Code `folderOpen` tasks do **not** run on `git clone`; they execute once a developer opens the repo and accepts workspace trust. `.claude/settings.json`, `.mcp.json`, `.devcontainer/devcontainer.json`, and `SKILL.md` should be reviewed like `Makefile` or `package.json` scripts.
-
-### Anonymized patterns seen in the wild vs. hardened equivalents
+*Note:* A declaration in `devcontainer.json` only takes effect when a developer opens the repo in a DevContainer and the host path exists on their machine.
 
 ```jsonc
-// DevContainer: host bind-mount seen in 10 top repos (exposes host OAuth tokens + writable host hooks)
+// Seen in 10 top repos (all 10 read-write): exposes host OAuth tokens + writable host hooks
 "mounts": ["source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"]
 
-// Hardened: isolated Docker named volume
+// Safer alternative: isolated Docker named volume per container
 "mounts": ["source=claude-cfg-${devcontainerId},target=/home/vscode/.claude,type=volume"]
 ```
 
+You can check any repo immediately (offline, zero cloud accounts needed):
+```bash
+uvx offleash --repo-only --fixes .
+```
+
+---
+
+## 3. Executable configs, skills, MCP servers & opened CI coding agents
+
+| Finding (20,000 highly starred repos) | Repos | Detail |
+|---|---:|---|
+| Claude Code shell hooks in `.claude/settings*.json` | **197** | 45.8% of the 430 repos with committed Claude settings; **74** fire on `SessionStart` |
+| Claude shell-executing helpers (`statusLine.command`) | **8** | `CVE-2025-59536` / `CVE-2026-21852` config surface |
+| Risky Bash allow rules / `Bash(*)` / `bypassPermissions` | **69 / 8 / 3** | Read-only rules (`git status`, `kubectl get`) excluded |
+| `enableAllProjectMcpServers: true` / wildcard `mcp__*` | **11 / 11** | Auto-enables all repo MCP servers or tools |
+| `SKILL.md` / `.claude/commands/` `` !`cmd` `` preprocessing | **32** | 3 repos interpolate unquoted `$ARGUMENTS` or `$1` inside `` !`...` `` |
+| Skills/instructions positively instructing `curl … \| sh` or `bash` | **132** | Verified against negative instructions ("never run curl \| sh") |
+| Unpinned `npx`/`uvx` MCP servers | **95** | Top packages: `@playwright/mcp@latest`, `chrome-devtools-mcp@latest`, `shadcn@latest`, `@eslint/mcp@latest` |
+| Remote third-party HTTP/HTTPS MCP endpoints | **93** | External MCP hosts outside localhost |
+| VS Code tasks set to run on `folderOpen` | **10** | Executes automatically when workspace trust is accepted |
+| Official CI coding-agent actions | **268** | `claude-code-action` (242), `codex-action` (19), `run-gemini-cli` (10) |
+| … `allowed_non_write_users: "*"` | **37** | Explicitly opens `claude-code-action` to any GitHub account (**24** with write permissions) |
+| … `pull_request_target` with coding agent | **52** | Runs in base-repo secret context (**25** also check out `pull_request.head` in the same workflow) |
+| … `--dangerously-skip-permissions` / `--yolo` in CI | **20** | Permission prompts disabled inside GitHub Actions |
+| … untrusted trigger + write on opened or ungated action | **16** | Excludes default write-gated `claude-code-action` quickstarts |
+| … `secrets: inherit` passed to coding-agent workflow | **7** | Passes all repository secrets to the called workflow |
+| … official CI coding-agent action pinned to mutable tag | **157** | Not pinned to a 40-char commit SHA (`info`) |
+| Personal `.claude/settings.local.json` committed | **63** | Meant to stay local to one developer's machine |
+| Hidden Unicode Tag / BiDi chars in instructions | **0 malicious** | The 1 match in 20,000 repos was a security-education skill demonstrating the attack |
+
+*Note on trust boundaries:* Claude Code hooks and VS Code `folderOpen` tasks do **not** run on `git clone`; they run after a developer opens the repo and accepts workspace trust. Treat `.claude/settings.json`, `.mcp.json`, `.devcontainer/devcontainer.json`, and `SKILL.md` like `Makefile` or `package.json` scripts.
+
 ```yaml
-# CI coding agent: ungated issue_comment workflow with write permissions + mutable tag
+# Schematic CI hardening: avoid allowed_non_write_users: "*", gate actors, and pin action SHAs
 on: [issue_comment]
-permissions: { contents: write, pull-requests: write }
+permissions:
+  contents: read
+  pull-requests: write
 jobs:
   agent:
-    # Add an explicit author gate and pin actions to a full 40-char commit SHA:
+    runs-on: ubuntu-latest
     if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     steps:
       - uses: anthropics/claude-code-action@<40-char-commit-sha>
@@ -161,65 +149,34 @@ jobs:
 
 ---
 
-## 4. Plaintext passwords saved by "Always allow"
+## 4. Targeted samples: long-tail agent configs (1,037) & home-folder backups (223)
 
-A personal `.claude/settings.local.json` records every command a developer pre-approves, verbatim. If `settings.local.json` is not gitignored (which is true in **91.8%** of AI-adopting top repos), inline credentials get pushed straight to git.
-
-We inspected targeted 24-repo samples of committed `settings.local.json` files matching four inline-secret patterns (excluding `localhost`, Docker service names, RFC 1918 private addresses, and placeholders):
-
-| Pattern inside `settings.local.json` | Matching files on GitHub (same day) | Sample repos with a plaintext remote secret |
-|---|---:|---:|
-| `Bearer` header | 982 | 13 of 24 |
-| `PGPASSWORD` variable | 844 | 13 of 24 |
-| `postgresql://` URL | 658 | 12 of 24 |
-| `sshpass` password | 165 | 7 of 24 |
-
-*Sampling note:* The four searches overlap and GitHub relevance ranking puts stronger matches first, so precision in the top 24 is higher than in the long tail. Even conservatively, hundreds of public `settings.local.json` files hold real-looking credentials for managed Postgres services (Supabase, Neon, Railway) and bare public IPs.
-
----
-
-## 5. Long-tail agent configs (1,037 repos) & home-folder backups (223 repos)
-
-Popular open-source repos rarely leak live raw secrets in committed agent files: across all 20,000 top repos, hand review confirmed just **1** live-looking OpenAI key inside a committed `SKILL.md` (plus **1** fine-grained GitHub PAT in a workflow and **1** MongoDB Atlas URI in `.env`). Personal repos and public dotfile backups tell a very different story.
-
-### Broader agent-config sample (1,037 repos)
-
-| Finding | Repos | Share |
-|---|---:|---:|
-| Claude Code hooks run shell commands automatically | 181 | 17.5% |
-| Personal `settings.local.json` committed | 124 | 12.0% |
-| Risky Bash commands pre-approved | 117 | 11.3% |
-| Connected to a write-capable external MCP server | 100 | 9.6% |
-| `~/.claude.json` (personal state file) committed | 36 | 3.5% |
-| `enableAllProjectMcpServers: true` | 21 | 2.0% |
-| Wildcard `mcp__*` auto-approved | 18 | 1.7% |
-| `Bash(*)` allowed for everyone | 14 | 1.4% |
-| Any usable secret in scanned files | 14 | 1.4% |
-| `bypassPermissions` / Codex `danger-full-access` + `never` | 8 / 6 | 0.8% / 0.6% |
-
-GitHub-wide totals observed on the same day: **96,000** `.claude/settings.json` files (**1,284** allow `Bash(*)`, **131** set `bypassPermissions`), **85,760** `.claude/settings.local.json` files, **104,832** `.mcp.json` files, **18,272** `~/.claude.json` files, and **13,376** `.codex/config.toml` files (**524** set `danger-full-access`).
+Popular open-source repos rarely leak raw secrets in committed agent configs: across the 20,000 highly starred repos, hand review confirmed **1** credential-like OpenAI key inside a committed `SKILL.md` (plus 1 fine-grained GitHub PAT in a workflow and 1 MongoDB URI in `.env`). Targeted code-search samples of personal repos and public dotfile backups show much higher exposure (because these samples are relevance-ranked rather than random draws, percentages describe those samples only):
 
 ### Home-folder & dotfile backup sample (223 repos)
 
-| Finding | Repos | Share |
+| Finding (credential-like values, validity untested) | Repos | Share |
 |---|---:|---:|
-| Shell history committed (`.zsh_history`, `.bash_history`, …) | 43 | 19.3% |
-| aider settings or chat history | 33 | 14.8% |
+| Shell history committed (`.zsh_history`, `.bash_history`) | 43 | 19.3% |
 | Claude Code session transcripts (`.claude/projects/*.jsonl`) | 33 | 14.8% |
+| aider settings or chat history | 33 | 14.8% |
 | Codex login (`.codex/auth.json`) | 29 | 13.0% |
 | Claude Code shell snapshots | 20 | 9.0% |
 | Claude subscription login (`.claude/.credentials.json`) | 17 | 7.6% |
 | Saved git passwords (`.git-credentials`) | 11 | 4.9% |
-| GitHub tokens / OpenAI API keys / unencrypted SSH private keys | 7 / 5 / 5 | 3.1% / 2.2% / 2.2% |
-| **Any usable credential** | **63** | **28.3%** |
+| **Any credential-like value** | **63** | **28.3%** |
 
-GitHub-wide totals observed on the same day: **1,560** `.claude/projects/*.jsonl` transcripts, **359** shell snapshots, **168** `history.jsonl` files, **61** `.codex/auth.json` files, and **21** `.claude/.credentials.json` files.
+In the 1,037-repo agent-config sample: **181 (17.5%)** shipped Claude hooks, **124 (12.0%)** committed `settings.local.json`, **117 (11.3%)** pre-approved risky Bash commands, **36 (3.5%)** committed `~/.claude.json`, and **14 (1.4%)** contained a credential-like value.
+
+### `settings.local.json` and machine-local excludes
+
+When Claude Code creates `.claude/settings.local.json`, it registers an ignore rule in machine-local Git excludes rather than modifying the repository's `.gitignore`. Machine-local excludes do not travel across fresh clones or container builds (`COPY . .`), and we observed **85,760** committed `settings.local.json` files on GitHub (alongside GitGuardian's independent count of **31,000+** leaked secrets in those files across GitHub and Docker Hub).
 
 ---
 
 ## What to do
 
-1. **Add agent state and local settings to your global `~/.gitignore_global`:**
+1. **Add agent state and local settings to your project `.gitignore` and `.dockerignore` (plus `~/.gitignore_global`):**
    ```gitignore
    .claude/settings.local.json
    .claude/.credentials.json
@@ -230,22 +187,23 @@ GitHub-wide totals observed on the same day: **1,560** `.claude/projects/*.jsonl
    .env
    .env.*
    ```
-2. **Don't rely on `CLAUDE.md` prose to protect secrets.** Add `permissions.deny` rules plus OS-level sandboxing (`denyRead` + `allowUnsandboxedCommands: false`), `.cursorignore` / `.claudeignore`, and `disableSkillShellExecution: true` if you don't need `` !`cmd` `` preprocessing.
-3. **Never click "Always allow" on commands with inline passwords or tokens.** Keep database credentials in environment variables or `.pgpass`, and inspect your existing `.claude/settings.local.json`.
-4. **Don't bind-mount `~/.claude`, `~/.codex`, `~/.ssh`, or `/var/run/docker.sock` into DevContainers.** Use isolated Docker named volumes (`type=volume`) for container agent config instead.
-5. **Gate CI coding agents and pin action SHAs.** Avoid `pull_request_target` and `allowed_non_write_users: "*"`, gate triggers on `author_association in ['OWNER', 'MEMBER', 'COLLABORATOR']`, pass untrusted event text via env vars (never `${{ github.event.*.body }}` inside `run:`), and pin third-party actions to full 40-char commit SHAs.
-6. **Check your machine and CI with `offleash`:**
+   *(If a file was already tracked, also run `git rm --cached <file>` and revoke/rotate any exposed credentials.)*
+2. **Use real controls, not `.claudeignore`.** Claude Code does not support `.claudeignore`. Configure `permissions.deny` (e.g. `Read(.env*)`) plus Claude Code's OS-level sandbox (`sandbox.filesystem.denyRead` + `allowUnsandboxedCommands: false` so Bash commands like `cat .env` are blocked too), and set `"disableSkillShellExecution": true` if you don't need `` !`cmd` `` preprocessing. For Cursor, configure `.cursorignore`.
+3. **Never click "Always allow" on commands with inline passwords or tokens.** Pass credentials through environment variables or `.pgpass` instead.
+4. **Don't bind-mount `~/.claude`, `~/.codex`, or `~/.ssh` into DevContainers.** Use isolated Docker named volumes (`type=volume`) for container agent config, and remove `/var/run/docker.sock` mounts unless Docker-from-Docker is strictly required.
+5. **Harden CI coding agents.** Avoid `allowed_non_write_users: "*"` and `pull_request_target` with PR-head checkouts, pass untrusted event bodies via env vars (never inside `run:`), and pin third-party actions to 40-char commit SHAs.
+6. **Check both repo configs and local machine blast radius with `offleash`:**
    ```bash
-   uvx offleash                  # local files only, zero network
-   uvx offleash --fixes          # print tailored .gitignore + settings.json snippets
-   uvx offleash --repo-only .    # CI / PR audit of committed files
+   uvx offleash --repo-only --fixes .   # audit tracked repo files (offline)
+   uvx offleash --fixes                 # repo configs + local .env/AWS/Kube/SSH targets (offline)
+   uvx offleash --live                  # read-only verification of Postgres/AWS/Kube/GitHub rights
    ```
 
 ---
 
 ## Disclosure & methodology limits
 
-- **Responsible disclosure:** We never tested, authenticated with, or used any discovered credential. Before publication, we privately notified **Anthropic Security** (via email and Anthropic's HackerOne intake for the 17 `.claude/.credentials.json` repos and the `settings.local.json` secret-persistence UX issue), **OpenAI Security** (regarding the 29 `.codex/auth.json` repos), and reachable owners of affected repositories (74 owners notified across the sampled and Top-20k cohorts via public profile or commit-author emails), then deleted all raw study data.
-- **Sampling:** The top-20,000 cohort is an exhaustive population slice (every non-fork public repo ≥ 2,593 stars). The 1,037 agent-config and 223 home-folder cohorts come from relevance-ranked GitHub code search, so their percentages describe those samples rather than uniform random draws across all of GitHub.
-- **File cap:** At most 80 matched files (≤ 2 MB each) were downloaded per repo, which can undercount very large monorepos (the git-tree path census is unaffected up to 200 interesting paths per repo).
-- **Heuristic detection:** Because we never test credentials live, "usable" means *matches a real credential format and passes placeholder, entropy, and local-host filters*. Secret and high-severity findings in the top-20,000 cohort were hand-reviewed to eliminate fixtures and placeholders, though some revoked or rotated tokens may remain.
+- **Responsible disclosure:** We never tested, authenticated with, or used any discovered credential. Before publication, we privately notified **Anthropic Security** (via email and Anthropic's HackerOne intake for the 17 `.claude/.credentials.json` repos and `settings.local.json` persistence), **OpenAI Security** (regarding the 29 `.codex/auth.json` repos), and **74** reachable repository owners via public profile or commit-author emails. Raw scan data is deleted prior to making this repository public; elapsed time does not guarantee every recipient has rotated keys, so no identifying repository names, hosts, or search queries are published.
+- **What a repo scan cannot see:** Public repository scans observe only committed files — not a developer's user-level `~/.claude/settings.json`, enterprise managed policies, OS sandboxing, or local `.git/info/exclude`.
+- **Completeness & file limits:** Across the 20,000 repos, 99 had truncated GitHub git trees, 425 hit the 80-file download cap, and 590 had at least one transient file fetch error (see [study/aggregate_summary.json](aggregate_summary.json)).
+- **Heuristic detection:** Because no credential was tested live, counts reflect credential-shaped strings that passed placeholder, entropy, and local-host filters; rare/high-severity hits in the 20,000 cohort were hand-reviewed to remove test fixtures, though some revoked tokens may remain.

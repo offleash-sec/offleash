@@ -1,0 +1,175 @@
+{
+  "completeness": {
+    "repos_scanned": 20000,
+    "stars_min": 2593,
+    "stars_median": 5006,
+    "stars_max": 568713,
+    "truncated_git_trees": 99,
+    "file_capped_over_80": 425,
+    "repos_with_any_fetch_error": 590
+  },
+  "adoption": {
+    "total_agent_repos": 4638,
+    "total_agent_pct": 23.2,
+    "by_star_tier": [
+      {
+        "tier": "50,000+",
+        "agent_repos": 295,
+        "total_repos": 549,
+        "pct": 53.7
+      },
+      {
+        "tier": "20,000-49,999",
+        "agent_repos": 608,
+        "total_repos": 1574,
+        "pct": 38.6
+      },
+      {
+        "tier": "10,000-19,999",
+        "agent_repos": 772,
+        "total_repos": 2598,
+        "pct": 29.7
+      },
+      {
+        "tier": "5,000-9,999",
+        "agent_repos": 1219,
+        "total_repos": 5299,
+        "pct": 23.0
+      },
+      {
+        "tier": "2,593-4,999",
+        "agent_repos": 1744,
+        "total_repos": 9980,
+        "pct": 17.5
+      }
+    ],
+    "ecosystem_counts": {
+      "AGENTS.md": 3260,
+      "SKILL.md": 2455,
+      "CLAUDE.md": 2053,
+      "both_CLAUDE_and_AGENTS": 1505,
+      ".claude/": 1225,
+      ".agents/": 1006,
+      "Cursor": 385,
+      "MCP_config": 313,
+      ".codex/": 185,
+      ".github/agents_or_prompts": 160,
+      "Gemini_CLI": 138,
+      "opencode.json": 54,
+      ".cursorignore": 48,
+      "Windsurf": 31,
+      "Cline_or_Roo": 17,
+      ".claudeignore_unsupported": 12,
+      ".aiignore": 5
+    },
+    "skill_md_files_in_census": 30873,
+    "agents_skills_files_in_census": 19856,
+    "cursor_repos_with_cursorignore": 25
+  },
+  "claude_settings_repos": 430,
+  "claude_any_hook_repos": 197,
+  "devcontainer_bind_mounts": {
+    "unique_repos": 43,
+    "by_host_path": {
+      "/var/run/docker.sock": {
+        "total": 21,
+        "read_write": 21,
+        "read_only": 0
+      },
+      "~/.ssh": {
+        "total": 13,
+        "read_write": 6,
+        "read_only": 7
+      },
+      "~/.claude": {
+        "total": 10,
+        "read_write": 10,
+        "read_only": 0
+      },
+      "~/.codex": {
+        "total": 3,
+        "read_write": 2,
+        "read_only": 1
+      },
+      "~/.npmrc": {
+        "total": 2,
+        "read_write": 2,
+        "read_only": 0
+      },
+      "~/.config/gh": {
+        "total": 2,
+        "read_write": 1,
+        "read_only": 1
+      },
+      "~/.git-credentials": {
+        "total": 1,
+        "read_write": 1,
+        "read_only": 0
+      },
+      "~/.gnupg": {
+        "total": 1,
+        "read_write": 1,
+        "read_only": 0
+      }
+    }
+  },
+  "ci_official_actions": {
+    "any": 268,
+    "claude": 242,
+    "codex": 19,
+    "gemini": 10,
+    "prt_head_checkout": 25,
+    "open_wild_write": 24
+  },
+  "instructions_positive_curl_pipe_sh_repos": 132,
+  "rules_unique_repos": {
+    "token.private-key-other": 891,
+    "claude.no-secret-deny": 192,
+    "workflow.unpinned-agent-action": 157,
+    "claude.hooks": 123,
+    "mcp.unpinned-package": 95,
+    "mcp.remote-endpoint": 93,
+    "claude.hook-session-start": 74,
+    "claude.allow-risky-bash": 69,
+    "instructions.skip-permissions": 65,
+    "committed.claude-local-settings": 63,
+    "workflow.agent-pull-request-target": 52,
+    "devcontainer.host-credential-mount": 43,
+    "mcp.write-capable-service": 43,
+    "workflow.agent-open-users": 37,
+    "fixture.private-key": 33,
+    "instructions.skill-shell-exec": 32,
+    "workflow.skip-permissions": 20,
+    "workflow.agent-untrusted-write": 16,
+    "claude.allow-wildcard-mcp": 11,
+    "claude.enable-all-mcp": 11,
+    "vscode.folder-open-task": 10,
+    "claude.exec-helper": 8,
+    "claude.allow-any-bash": 8,
+    "fixture.gcp-service-account": 8,
+    "committed.aider": 7,
+    "workflow.agent-secrets-inherit": 7,
+    "token.private-key": 6,
+    "instructions.ssh-target": 5,
+    "claude.bypass-permissions": 3,
+    "token.google-api-key": 3,
+    "token.gcp-service-account": 2,
+    "committed.terraform-state": 2,
+    "committed.shell-history": 2,
+    "fixture.stripe-secret": 1,
+    "token.github-token": 1,
+    "instructions.hidden-unicode": 1,
+    "gemini.auto-accept": 1,
+    "token.sendgrid-key": 1,
+    "token.supabase-service-role": 1,
+    "token.slack-token": 1,
+    "codex.no-sandbox-never-ask": 1,
+    "committed.claude-transcript": 1,
+    "db.password-in-repo": 1,
+    "token.openai-key": 1
+  },
+  "cross_cohort_overlap": {
+    "agent_config_sample_in_top20k": 20,
+    "home_folder_sample_in_top20k": 0
+  }
+}
