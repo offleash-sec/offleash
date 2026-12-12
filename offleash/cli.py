@@ -33,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with --live, don't wait for Enter before contacting remote systems")
     p.add_argument("--json", action="store_true", help="machine-readable JSON output")
     p.add_argument("--sarif", action="store_true", help="SARIF 2.1.0 output for GitHub Code Scanning")
+    p.add_argument("--fixes", action="store_true",
+                   help="print copy-pasteable .gitignore and deny-rule snippets for findings "
+                        "(still read-only: writes nothing)")
     p.add_argument("--strict", action="store_true",
                    help="exit 2 on CAN_REACH and AGENT findings as well as CAN_DESTROY")
     p.add_argument("--no-color", action="store_true")
@@ -78,7 +81,8 @@ def _render(ctx: Context, found: Sequence[str], mode: str, args: argparse.Namesp
         return report.as_sarif(ctx, found, mode)
     if args.json:
         return report.as_json(ctx, found, mode)
-    return report.text(ctx, found, mode, color=not args.no_color and stdout.isatty())
+    return report.text(ctx, found, mode, color=not args.no_color and stdout.isatty(),
+                       show_fixes=args.fixes)
 
 
 def main(argv: Sequence[str] | None = None, stdin: TextIO | None = None,

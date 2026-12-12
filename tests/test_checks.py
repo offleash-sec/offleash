@@ -226,6 +226,15 @@ class RepoOnlyTests(Base):
         self.assertIn("workflow.agent-shell-injection", rules)
         self.assertIn("workflow.agent-secrets-inherit", rules)
 
+    def test_fixes_flag_prints_readonly_snippets(self) -> None:
+        self.box.write(".claude/settings.local.json", json.dumps({"permissions": {"allow": ["Bash(*)"]}}))
+        code, out = self.box.run("--repo-only", "--fixes")
+        self.assertEqual(code, 0)
+        self.assertIn("Suggested fixes (read-only preview; nothing was modified)", out)
+        self.assertIn(".claude/settings.local.json", out)
+        self.assertIn("disableBypassPermissionsMode", out)
+        self.assertFalse((self.box.repo / ".gitignore").exists())
+
     def test_repo_only_uses_git_ls_files_when_git_repo(self) -> None:
         (self.box.repo / ".git").mkdir()
         self.box.write(".env", "STRIPE_SECRET_KEY=sk_live_515o6MexCq47VwASwStRsfQcX93K8z5P\n")

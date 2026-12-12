@@ -35,7 +35,8 @@ SECTIONS_REPO = (
 ENV_TAG = {"production": " [looks like production]", "non-production": " [non-production]"}
 
 
-def text(ctx: Context, agents: Sequence[str], mode: str, color: bool) -> str:
+def text(ctx: Context, agents: Sequence[str], mode: str, color: bool,
+         show_fixes: bool = False) -> str:
     def paint(code: str, s: str) -> str:
         return f"{code}{s}{RESET}" if color else s
 
@@ -64,6 +65,12 @@ def text(ctx: Context, agents: Sequence[str], mode: str, color: bool) -> str:
         lines.append("")
     if not ctx.findings:
         lines += ["Nothing found that an agent could use to change a remote system.", ""]
+    elif show_fixes:
+        fixes = suggested_fixes(ctx)
+        if fixes:
+            lines.append(paint(BOLD, "Suggested fixes (read-only preview; nothing was modified)"))
+            lines.extend(fixes)
+            lines.append("")
     network = [c for c in ctx.runner.calls if c.kind == NETWORK]
     ran = sum(1 for c in network if c.status == "ran")
     if mode == "dry-run":
@@ -166,3 +173,48 @@ def _ordered(findings: Sequence[Finding]) -> list[Finding]:
 
 def _short(arg: str) -> str:
     return arg if len(arg) <= 60 else arg[:57] + "…"
+
+
+def suggested_fixes(ctx: Context) -> list[str]:
+    """Copy-pasteable, read-only hardening snippets tailored to actual findings."""
+    rules = {f.rule for f in ctx.findings}
+    systems = {f.system for f in ctx.findings}
+    out: list[str] = []
+
+    gitignore: list[str] = []
+    if rules & {"committed.claude-local-settings", "secret.in-command", "db.password-in-command",
+                "committed.claude-credentials", "committed.claude-transcript",
+                "committed.shell-snapshot", "committed.claude-state"} or "Claude Code" in {f.target for f in ctx.findings}:
+        gitignore += [".claude/settings.local.json", ".claude/.credentials.json",
+                      ".claude/projects/", ".claude/shell-snapshots/", ".claude.json"]
+    if "committed.codex-auth" in rules or "Codex" in {f.target for f in ctx.findings}:
+        gitignore.append(".codex/auth.json")
+    if systems & {"postgres", "mysql", "mongodb", "redis", "token", "aws"}:
+        gitignore += [".env", ".env.*"]
+    if gitignore:
+        out.append("  Add to ~/.gitignore_global (or .gitignore):")
+        for entry in dict.fromkeys(gitignore):
+            out.append(f"    {entry}")
+
+    if rules & {"claude.no-secret-deny", "claude.allow-any-bash", "claude.allow-risky-bash",
+                "claude.bypass-permissions"} or (systems & {"postgres", "aws", "ssh", "token"}):
+        out.append("  Add to .claude/settings.json to block secret reads and bypass mode:")
+        out.append('    {')
+        out.append('      "permissions": {')
+        out.append('        "disableBypassPermissionsMode": "disable",')
+        out.append('        "deny": ["Read(.env*)", "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.kube/**)"]')
+        out.append('      }')
+        out.append('    }')
+
+    if rules & {"workflow.agent-pull-request-target", "workflow.agent-untrusted-write",
+                "workflow.agent-open-users", "workflow.agent-shell-injection"}:
+        out.append("  Harden CI coding-agent workflows:")
+        out.append("    - Avoid pull_request_target and allowed_non_write_users: '*'")
+        out.append("    - Gate triggers on github.event.comment.author_association in ['OWNER','MEMBER','COLLABORATOR']")
+        out.append("    - Pass untrusted issue/PR text via env vars, never ${{ github.event.*.body }} inside run:")
+        out.append("    - Pin third-party agent actions to a full 40-char commit SHA")
+
+    if "mcp.unpinned-package" in rules:
+        out.append("  Pin MCP packages in .mcp.json / .cursor/mcp.json to an exact version (e.g. pkg@1.2.3).")
+    return out
+

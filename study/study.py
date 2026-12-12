@@ -12,6 +12,7 @@ never print raw values, delete it when done. Found credentials are never used.
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import json
 import os
@@ -76,7 +77,7 @@ def gh_get(path: str, token: str = "") -> dict | list | None:
                 time.sleep(wait)
                 continue
             return None
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             if attempt < 3:
                 time.sleep(2)
                 continue
@@ -208,7 +209,7 @@ def _fetch_one(data: Path, cand: dict, token: str) -> dict:
             req = urllib.request.Request(url, headers={"User-Agent": "offleash-study"})
             with urllib.request.urlopen(req, timeout=20, context=_TLS) as resp:
                 body = resp.read(files.MAX_BYTES + 1)
-        except OSError as exc:
+        except (OSError, http.client.HTTPException) as exc:
             record.setdefault("fetch_errors", []).append(type(exc).__name__)
             continue
         dest = target / path
