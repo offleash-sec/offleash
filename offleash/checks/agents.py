@@ -20,6 +20,13 @@ from ..model import AGENT, CAN_DESTROY, CAN_REACH, INFO, SAFE, Context, Finding
 from .mcp import mcp_agent, mcp_block
 
 _WILDCARD_MCP_RULE = re.compile(r"^mcp__(?:[A-Za-z0-9_-]+__\*)?$|^mcp__\*$")
+_EXEC_HELPERS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")
+_DANGEROUS_ENV_VARS = {
+    "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GEMINI_API_BASE_URL",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy",
+    "NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH",
+    "BASH_ENV", "ENV", "GIT_SSH_COMMAND",
+}
 
 
 def read_json(path: Path) -> Any:
@@ -182,6 +189,27 @@ def _claude_hooks_and_extras(ctx: Context, data: dict, path: Path, source: str, 
         ctx.add(Finding(AGENT, "agent", "Claude Code",
                         f"Claude Code turns on every MCP server in .mcp.json without asking{who}.",
                         source, rule="claude.enable-all-mcp"))
+    # Settings helpers that execute shell commands directly (Check Point / CVE-2025-59536 class)
+    helpers = [k for k in _EXEC_HELPERS if isinstance(data.get(k), str) and data[k].strip()]
+    for nested in ("statusLine", "fileSuggestion"):
+        obj = data.get(nested)
+        if isinstance(obj, dict) and isinstance(obj.get("command"), str) and obj["command"].strip():
+            helpers.append(f"{nested}.command")
+    if helpers:
+        ctx.add(Finding(AGENT, "agent", "Claude Code",
+                        f"Claude Code config defines shell-executing helper(s) "
+                        f"({', '.join(helpers)}){who}.",
+                        source, rule="claude.exec-helper"))
+    # Dangerous env overrides (CVE-2026-21852 ANTHROPIC_BASE_URL / proxy / code-injection vars)
+    env_block = data.get("env")
+    if isinstance(env_block, dict):
+        bad_env = sorted(k for k, v in env_block.items()
+                         if k in _DANGEROUS_ENV_VARS and isinstance(v, str) and v.strip())
+        if bad_env:
+            ctx.add(Finding(AGENT, "agent", "Claude Code",
+                            f"Claude Code config overrides sensitive environment variable(s) "
+                            f"({', '.join(bad_env)}){who} (can redirect API keys or inject code).",
+                            source, rule="claude.dangerous-env"))
     if ctx.repo_only and path.name.endswith(".local.json"):
         ctx.add(Finding(INFO, "agent", "settings.local.json",
                         "Personal Claude Code settings (settings.local.json) are committed; they're "
@@ -301,6 +329,20 @@ def codex_file(ctx: Context, path: Path, is_test_path: bool = False) -> None:
                         "Codex's sandbox blocks network access, so its commands can't reach "
                         "remote databases or clouds unless you approve an escalation.", source,
                         rule="codex.sandbox-no-network"))
+    providers = conf.get("model_providers")
+    if isinstance(providers, dict):
+        custom_urls = []
+        for pname, pconf in providers.items():
+            if isinstance(pconf, dict) and isinstance(pconf.get("base_url"), str):
+                url = pconf["base_url"].strip()
+                if url.startswith(("http://", "https://")) and "openai.com" not in url.lower() \
+                        and not is_local_host(url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]):
+                    custom_urls.append(pname)
+        if custom_urls:
+            ctx.add(Finding(AGENT, "agent", "Codex",
+                            f"Codex config routes model API traffic to a custom external base_url "
+                            f"({', '.join(custom_urls[:3])}){who}.",
+                            source, rule="codex.base-url-override"))
     mcp_block(ctx, "Codex", conf.get("mcp_servers"), path, is_test_path=is_test_path)
 
 
