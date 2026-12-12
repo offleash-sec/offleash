@@ -52,7 +52,7 @@ def scan(ctx: Context) -> list[str]:
 # Paths whose keys are fixtures, not anyone's live credentials.
 _TEST_PATH = re.compile(r"(^|/)(tests?|testdata|test_data|fixtures?|__fixtures__|mocks?|examples?|samples?|"
                         r"demo|spec|testing|e2e|integration|honeypots?|canary|canaries|decoys?|benchmarks?|"
-                        r"conformance|vectors)(/|$)|_test\.|\.test\.|test_|honeypot|sample", re.I)
+                        r"conformance|vectors)(/|$)|_test\.|\.test\.|test_|_testdata(/|$)|honeypot|sample", re.I)
 # Where a private key is someone's login rather than a server or test certificate.
 _SSH_KEY_PATH = re.compile(r"(^|/)\.ssh/|(^|/)id_(rsa|ed25519|ecdsa|dsa)$|deploy[-_]?key|"
                            r"(?:ec2|aws)[^/]*\.pem$", re.I)
@@ -105,10 +105,34 @@ def _secrets(ctx: Context, text: str, source: str, is_test_path: bool = False) -
 
 _SSH_IN_PROSE = re.compile(r"(?<![\w/-])ssh\s+[^`\n]+")
 _HIDDEN_UNICODE = re.compile(r"[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069]")
-# Claude Code skill/command dynamic preprocessing syntax: !`shell command`
-# Executes shell commands automatically before the model even runs.
-_SKILL_SHELL_EXEC = re.compile(r"(?<!\\)!`([^`\n]{2,200})`")
+_FENCED_CODE = re.compile(r"```[\s\S]*?```")
 _SKILL_OR_CMD_PATH = re.compile(r"(^|/)(?:SKILL\.md|\.(?:claude|agents|codex)/(?:commands|skills)/.+\.md)$")
+
+
+def _find_skill_shell_exec(text: str) -> list[str]:
+    """Find Claude Code !`cmd` dynamic preprocessing syntax outside fenced and inline code spans."""
+    s = _FENCED_CODE.sub("", text)
+    cmds: list[str] = []
+    for line in s.splitlines():
+        i, n = 0, len(line)
+        while i < n:
+            if line[i] == "`":
+                j = i
+                while j < n and line[j] == "`":
+                    j += 1
+                ticks = j - i
+                end = line.find("`" * ticks, j)
+                if end == -1:
+                    break
+                if ticks == 1 and i >= 1 and line[i - 1] == "!" and (i == 1 or line[i - 2] in " \t:(/-"):
+                    if not (i >= 2 and line[i - 2] == "\\"):
+                        cmd = line[j:end].strip()
+                        if 2 <= len(cmd) <= 200:
+                            cmds.append(cmd)
+                i = end + ticks
+                continue
+            i += 1
+    return cmds
 
 
 def _instructions(ctx: Context, text: str, source: str,
@@ -122,9 +146,7 @@ def _instructions(ctx: Context, text: str, source: str,
                         f"(possible hidden prompt injection / rules-file backdoor).",
                         source, rule="instructions.hidden-unicode"))
     if verb.startswith("tells") and not is_test_path and _SKILL_OR_CMD_PATH.search(source):
-        # Strip fenced code blocks (``` ... ```) so documentation examples aren't flagged.
-        uncode = re.sub(r"```[\s\S]*?```", "", text)
-        cmds = _SKILL_SHELL_EXEC.findall(uncode)
+        cmds = _find_skill_shell_exec(text)
         if cmds and ("skill-shell-exec", source) not in ctx.seen:
             ctx.seen.add(("skill-shell-exec", source))
             ctx.add(Finding(AGENT, "agent", source,
@@ -166,18 +188,56 @@ _WF_UNPINNED_ACTION = re.compile(
     r"openai/codex-action)@(?!([0-9a-f]{40})\b)\S+)",
     re.I,
 )
-_WF_EVENT_IN_RUN = re.compile(
-    r"(?m)^\s*(?:-\s+)?run\s*:\s*(?:[|>][+-]?\n(?:[ \t]+[^\n]*\n)*?[^\n]*|[^\n]*)"
+_WF_RUN_HEADER = re.compile(r"^([ \t]*)(?:-\s+)?run\s*:\s*(.*)$")
+_WF_EVENT_EXPR = re.compile(
     r"\$\{\{\s*github\.event\.(?:issue|comment|pull_request|review|discussion)\.(?:body|title)\s*\}\}"
 )
 _WF_SECRETS_INHERIT = re.compile(r"(?m)^\s*secrets\s*:\s*inherit\b")
+
+
+def _has_event_in_run(text: str) -> bool:
+    if "github.event." not in text:
+        return False
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        m = _WF_RUN_HEADER.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        rest = m.group(2).strip()
+        if _WF_EVENT_EXPR.search(rest):
+            return True
+        if rest and rest[0] in ("|", ">"):
+            key_indent = len(m.group(1).expandtabs(2))
+            if lines[i].lstrip().startswith("-"):
+                key_indent += 2
+            i += 1
+            while i < len(lines):
+                ln = lines[i]
+                if not ln.strip():
+                    i += 1
+                    continue
+                if len(ln.expandtabs(2)) - len(ln.expandtabs(2).lstrip(" ")) <= key_indent:
+                    break
+                if _WF_EVENT_EXPR.search(ln):
+                    return True
+                i += 1
+            continue
+        i += 1
+    return False
 _VSCODE_YOLO_KEYS = (
     "chat.tools.autoApprove",
     "chat.tools.global.autoApprove",
     "github.copilot.chat.agent.autoApprove",
     "claudeCode.allowDangerouslySkipPermissions",
 )
-_DEVCONTAINER_MOUNT = re.compile(r"(?:~/|\$HOME/|\$\{localEnv:HOME\}/)?(?:\.aws|\.ssh|\.kube)|/var/run/docker\.sock")
+_DEVCONTAINER_MOUNT = re.compile(
+    r"(?:source=|\"|'|bind[^\"\n]*)"
+    r"(?:~/|\$HOME/|\$\{localEnv:(?:HOME|USERPROFILE)\}/)"
+    r"(?:\.aws|\.ssh|\.kube|\.claude|\.codex|\.gnupg|\.config/gh|\.npmrc|\.git-credentials)\b"
+    r"|/var/run/docker\.sock"
+)
 
 
 def _vscode_config(ctx: Context, path: Path, text: str, source: str) -> None:
@@ -239,7 +299,7 @@ def _workflow(ctx: Context, text: str, source: str) -> None:
                         f"GitHub workflow {source} runs an AI coding agent on untrusted trigger(s) "
                         f"({', '.join(triggers)}) with code/PR write permissions.",
                         source, rule="workflow.agent-untrusted-write"))
-    if _WF_EVENT_IN_RUN.search(text) and ("wf-shell-inj", source) not in ctx.seen:
+    if _has_event_in_run(text) and ("wf-shell-inj", source) not in ctx.seen:
         ctx.seen.add(("wf-shell-inj", source))
         ctx.add(Finding(AGENT, "agent", source,
                         f"GitHub workflow {source} interpolates untrusted github.event body/title "

@@ -135,6 +135,8 @@ def real_password_url(url: "DbUrl") -> bool:
     if not password or password.lower() in _PLACEHOLDER_PASSWORDS or _PLACEHOLDER.search(password) \
             or re.fullmatch(r"\[[A-Za-z_ -]+\]|\*+|x+|\.+", password, re.I) or len(password) < 4:
         return False
+    if url.user and re.search(r"(^|[._-])xxx+([._-]|$)", url.user, re.I):
+        return False
     return not _PLACEHOLDER_HOST.search(url.host) and not is_local_host(url.host) \
         and not private_network(url.host)
 
@@ -214,7 +216,8 @@ DESTRUCTIVE_TOKENS = {"stripe-secret", "supabase-service-role", "supabase-secret
 
 _PLACEHOLDER = re.compile(r"(x{5,}|X{5,}|\*{4,}|0{8,}|1234567|abcdef|your[_-]?|example|dummy|"
                           r"placeholder|fake|sample|redacted|changeme|replace|<[^>]*>|\$\{|"
-                          r"\.\.\.|…|_HERE\b|^YOUR_|_KEY_HERE|_TOKEN_HERE|_SECRET_HERE)", re.I)
+                          r"\.\.\.|…|_HERE\b|^YOUR_|_KEY_HERE|_TOKEN_HERE|_SECRET_HERE|"
+                          r"\bsk-(?:test|mock|demo)[-_])", re.I)
 
 
 def looks_real(token: str) -> bool:
@@ -276,6 +279,10 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.interna
 
 def is_local_host(host: str) -> bool:
     host = (host or "").lower().strip("[]")
+    # Unwrap Go-style DSNs like tcp(127.0.0.1:3306) or tcp(localhost:3306).
+    m = re.match(r"^(?:tcp|udp)\(([^):]+)", host)
+    if m:
+        host = m.group(1)
     if host in _LOCAL_HOSTS or host.startswith("127.") or \
             host.endswith((".local", ".localhost", ".test", ".lan", ".home", ".internal",
                            ".localdomain", ".svc", ".cluster.local", ".docker")):

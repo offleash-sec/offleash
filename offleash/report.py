@@ -219,5 +219,9 @@ def suggested_fixes(ctx: Context) -> list[str]:
 
     if "mcp.unpinned-package" in rules:
         out.append("  Pin MCP packages in .mcp.json / .cursor/mcp.json to an exact version (e.g. pkg@1.2.3).")
+    if "devcontainer.host-credential-mount" in rules:
+        out.append("  Replace host bind-mounts (~/.claude, ~/.codex, ~/.ssh, ~/.aws, docker.sock) in devcontainer.json with isolated named volumes.")
+    if rules & {"claude.exec-helper", "claude.dangerous-env"}:
+        out.append("  Audit helper commands (apiKeyHelper/statusLine) and env overrides (ANTHROPIC_BASE_URL/HTTP_PROXY) in .claude/settings.json before trusting this repo.")
     return out
 

@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What AI coding agents leave behind in the top 20,000 GitHub repos</title>
+<meta name="description" content="An empirical scan of the top 20,000 most-starred GitHub repositories plus 1,260 sampled repos: 53.7% adoption above 50k stars, a 95% prose-vs-guardrail gap, DevContainer ~/.claude bind mounts, and 284 repos running CI coding agents.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f6f8fa;
+    --border: #d0d7de;
+    --fg: #1f2328;
+    --muted: #59636e;
+    --accent: #0969da;
+    --danger: #cf222e;
+    --warn: #9a6700;
+    --ok: #1a7f37;
+    --bar-bg: #eaeef2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --danger: #f85149;
+      --warn: #d29922;
+      --ok: #3fb950;
+      --bar-bg: #21262d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 40px 20px 80px;
+  }
+  header {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 20px;
+    margin-bottom: 28px;
+  }
+  .eyebrow {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 0 0 8px;
+  }
+  .eyebrow a { color: var(--accent); text-decoration: none; }
+  .eyebrow a:hover { text-decoration: underline; }
+  h1 {
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin: 0 0 12px;
+  }
+  .subtitle {
+    color: var(--muted);
+    margin: 0;
+    font-size: 15px;
+  }
+  .note {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    font-size: 14px;
+    color: var(--muted);
+    margin: 20px 0 28px;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin: 24px 0 32px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+  }
+  .kpi .num {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.1;
+    margin-bottom: 4px;
+  }
+  .kpi .num.danger { color: var(--danger); }
+  .kpi .num.warn { color: var(--warn); }
+  .kpi .num.accent { color: var(--accent); }
+  .kpi .lbl {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  h2 {
+    font-size: 21px;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: -0.01em;
+  }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin-bottom: 8px; }
+  a { color: var(--accent); }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 14px 0 18px;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 14px 0 22px;
+    font-size: 14px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    background: var(--surface);
+  }
+  td.num, th.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  figure {
+    margin: 22px 0 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  figure svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  figcaption {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .svg-text { fill: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .svg-muted { fill: var(--muted); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .svg-mono { fill: var(--fg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .svg-track { fill: var(--bar-bg); }
+  .svg-accent { fill: var(--accent); }
+  .svg-danger { fill: var(--danger); }
+  .svg-warn { fill: var(--warn); }
+  .svg-ok { fill: var(--ok); }
+  footer {
+    margin-top: 48px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">December 2026 &middot; Research report from <a href="https://github.com/offleash-sec/offleash">offleash</a> (open-source, zero-dep read-only CLI)</p>
+    <h1>What AI coding agents leave behind in the top 20,000 GitHub repos</h1>
+    <p class="subtitle">An empirical scan of the top 20,000 most-starred non-fork public GitHub repositories (2,593 to 568,713 stars) plus 1,260 sampled repos with committed agent configs and home-folder backups.</p>
+  </header>
+
+  <div class="note">
+    <strong>Disclosure &amp; ethics:</strong> Aggregate counts only. No repository name, username, hostname, secret value, or copy-pasteable search query is published, and no credential discovered was ever tested or used. Before publication, we privately notified Anthropic Security, OpenAI Security, and 74 reachable repository owners (60+ hours prior) and deleted all raw study data.
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="num accent">53.7%</div>
+      <div class="lbl">of 50k+ star repos ship AI agent files (23.2% across top 20k)</div>
+    </div>
+    <div class="kpi">
+      <div class="num danger">95.0%</div>
+      <div class="lbl">of repos warning agents "never touch secrets" in prose have zero technical blocks</div>
+    </div>
+    <div class="kpi">
+      <div class="num warn">284</div>
+      <div class="lbl">top-20k repos run CI coding agents (171 untrusted workflows lack an author gate)</div>
+    </div>
+    <div class="kpi">
+      <div class="num danger">28.3%</div>
+      <div class="lbl">of public home-folder / dotfile repos leaked a usable credential (63 of 223)</div>
+    </div>
+  </div>
+
+  <h2>Key findings</h2>
+  <ol>
+    <li><strong>Over half of GitHub's largest repos ship AI agent files, and 95% of those asking models not to touch secrets have zero technical enforcement.</strong> Across the top 20,000 public repos, <strong>4,634 (23.2%)</strong> commit AI coding-agent files, rising to <strong>53.7%</strong> (295 of 549) above 50,000 stars. <code>SKILL.md</code> (<strong>2,455 repos</strong>, 30,873 files) has already passed <code>CLAUDE.md</code> (<strong>2,053</strong>) behind <code>AGENTS.md</code> (<strong>3,260</strong>). Yet <strong>553 of 582 repos (95.0%)</strong> that explicitly tell the model in prose <em>"never read, commit, or log .env or secrets"</em> ship zero <code>permissions.deny</code> rules, <code>.claudeignore</code>, <code>.cursorignore</code>, or <code>.aiignore</code> files.</li>
+    <li><strong>DevContainer "sandboxes" bind-mount <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.ssh</code>, and <code>/var/run/docker.sock</code>.</strong> After excluding safe Docker named volumes (<code>type=volume</code>) and IDE extension IDs, <strong>46</strong> of the top 20,000 repos bind-mount host credential or escape paths into <code>.devcontainer/devcontainer.json</code>: <strong>24</strong> mount <code>/var/run/docker.sock</code>, <strong>14</strong> mount <code>~/.ssh</code>, <strong>10</strong> mount <code>~/.claude</code>, <strong>3</strong> mount <code>~/.codex</code>, and <strong>2</strong> mount <code>~/.config/gh</code>. Bind-mounting <code>~/.claude</code> hands a container both the host's OAuth credentials and writable host <code>settings.json</code> hooks (a container-to-host escape path on the next host session).</li>
+    <li><strong>284 top repos run official CI coding agents, and 171 untrusted workflows have no author gate in YAML.</strong> Across the top 20,000 repos, <strong>284</strong> invoke <code>claude-code-action</code> (257), <code>codex-action</code> (22), or <code>run-gemini-cli</code> (10). <strong>410</strong> workflows fire on untrusted contributor events (<code>issues</code>, <code>issue_comment</code>, <code>pull_request_target</code>, <code>discussion_comment</code>), <strong>171</strong> without an explicit YAML author-association or actor gate. <strong>141</strong> repos combine untrusted triggers with code or PR write permissions, <strong>52</strong> trigger on <code>pull_request_target</code>, <strong>37</strong> set <code>allowed_non_write_users: "*"</code>, <strong>20</strong> disable permission prompts in CI, and <strong>157</strong> pin the action to a mutable tag (<code>@v1</code>, <code>@main</code>) instead of a commit SHA.</li>
+    <li><strong>Hooks, <code>SKILL.md</code> preprocessing, and unpinned MCP servers turn repo configs into executable code.</strong> Across the top 20,000 repos, <strong>197</strong> ship <code>.claude/settings*.json</code> shell hooks (45.8% of repos with Claude settings), including <strong>74</strong> on <code>SessionStart</code> and <strong>8</strong> with shell-executing helper fields (<code>statusLine.command</code>). <strong>32</strong> repos use Claude Code's <code>!`cmd`</code> dynamic preprocessing syntax in <code>SKILL.md</code> or <code>.claude/commands/</code> (3 interpolate unquoted <code>$ARGUMENTS</code> or <code>$1</code>). <strong>95</strong> commit unpinned <code>npx</code>/<code>uvx</code> MCP servers, <strong>93</strong> point MCP at remote third-party endpoints, and <strong>132</strong> positively instruct agents to run <code>curl ... | sh</code> or <code>bash</code>.</li>
+    <li><strong>Clicking "Always allow" in Claude Code writes plaintext passwords to <code>.claude/settings.local.json</code>, and 91.8% of AI-adopting repos don't gitignore it.</strong> Inline secrets in approved commands (<code>PGPASSWORD=... psql</code>, <code>sshpass -p</code>, <code>Authorization: Bearer</code>, <code>postgresql://user:pass@host</code>) are persisted verbatim. While major open-source repos rarely leak live credentials inside agent configs (<strong>1</strong> confirmed live-looking OpenAI key inside a committed <code>SKILL.md</code> across 20,000 repos), <strong>28.3% (63 of 223)</strong> of public home-folder / dotfile repos leaked at least one usable credential, including <strong>29</strong> <code>.codex/auth.json</code> logins and <strong>17</strong> <code>.claude/.credentials.json</code> OAuth tokens.</li>
+  </ol>
+
+  <h2>Prior art</h2>
+  <p>We are not the first to identify these vulnerability classes. Earlier work documented key pieces of this surface: <strong>Apiiro</strong> and <strong>GitGuardian</strong> reported on <code>.claude/settings.local.json</code> credential leaks; <strong>Check Point Research</strong> disclosed <code>.claude/settings.json</code> RCE and key-exfiltration CVEs (<code>CVE-2025-59536</code>, <code>CVE-2026-21852</code>, <code>CVE-2026-33068</code>); <strong>Aonan Guan / Aikido</strong> ("PromptPwnd" / <code>CVE-2026-12537</code>) demonstrated CI coding-agent takeover; <strong>Pillar Security</strong> documented hidden Unicode "Rules File Backdoor" attacks; and <strong>Datadog / Snyk</strong> examined <code>SKILL.md</code> execution risks.</p>
+  <p>This study contributes a uniform, 20,000-repo population baseline across the top starred projects on GitHub, measuring the prose-vs-guardrail gap, DevContainer <code>~/.claude</code>/<code>~/.codex</code> bind mounts, <code>SKILL.md</code> supply-chain patterns, and CI agent triggers together, paired with a zero-dependency scanner (<a href="https://github.com/offleash-sec/offleash">offleash</a>).</p>
+
+  <h2>1. Adoption across the top 20,000 GitHub repos</h2>
+  <p>We collected every non-fork public GitHub repository from rank #1 to #20,000 by star count (2,593 to 568,713 stars, median 5,006), recorded a uniform file-tree census for all 20,000, downloaded matched agent, ignore, skill, workflow, IDE, and devcontainer files (up to 80 files per repo, &le; 2 MB each), and ran <code>offleash --repo-only --json</code>.</p>
+
+  <figure>
+    <svg viewBox="0 0 700 245" role="img" aria-label="AI coding-agent adoption by GitHub star tier">
+      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">AI coding-agent adoption by star tier (top 20,000 repos)</text>
+      <text x="0" y="36" class="svg-muted" font-size="12">Share of non-fork public repos shipping AGENTS.md, CLAUDE.md, SKILL.md, Cursor, MCP, Copilot, Codex, or Gemini files</text>
+
+      <!-- Row 1: 50k+ -->
+      <text x="0" y="72" class="svg-mono" font-size="12.5">50,000+ stars (n=549)</text>
+      <rect x="215" y="58" width="380" height="20" rx="3" class="svg-track"/>
+      <rect x="215" y="58" width="204" height="20" rx="3" class="svg-accent"/>
+      <text x="605" y="72" class="svg-mono" font-size="12.5" font-weight="600">53.7% (295)</text>
+
+      <!-- Row 2: 20k-50k -->
+      <text x="0" y="106" class="svg-mono" font-size="12.5">20k-50k stars (n=1,574)</text>
+      <rect x="215" y="92" width="380" height="20" rx="3" class="svg-track"/>
+      <rect x="215" y="92" width="146" height="20" rx="3" class="svg-accent"/>
+      <text x="605" y="106" class="svg-mono" font-size="12.5" font-weight="600">38.5% (606)</text>
+
+      <!-- Row 3: 10k-20k -->
+      <text x="0" y="140" class="svg-mono" font-size="12.5">10k-20k stars (n=2,598)</text>
+      <rect x="215" y="126" width="380" height="20" rx="3" class="svg-track"/>
+      <rect x="215" y="126" width="112" height="20" rx="3" class="svg-accent"/>
+      <text x="605" y="140" class="svg-mono" font-size="12.5" font-weight="600">29.6% (770)</text>
+
+      <!-- Row 4: 5k-10k -->
+      <text x="0" y="174" class="svg-mono" font-size="12.5">5k-10k stars (n=5,299)</text>
+      <rect x="215" y="160" width="380" height="20" rx="3" class="svg-track"/>
+      <rect x="215" y="160" width="87" height="20" rx="3" class="svg-accent"/>
+      <text x="605" y="174" class="svg-mono" font-size="12.5" font-weight="600">23.0% (1,217)</text>
+
+      <!-- Row 5: 2.5k-5k -->
+      <text x="0" y="208" class="svg-mono" font-size="12.5">2.5k-5k stars (n=9,980)</text>
+      <rect x="215" y="194" width="380" height="20" rx="3" class="svg-track"/>
+      <rect x="215" y="194" width="66" height="20" rx="3" class="svg-accent"/>
+      <text x="605" y="208" class="svg-mono" font-size="12.5" font-weight="600">17.4% (1,740)</text>
+
+      <text x="0" y="238" class="svg-muted" font-size="11.5">Overall top 20,000: 4,634 repos (23.2%). Ecosystem leaders: AGENTS.md (3,260), SKILL.md (2,455), CLAUDE.md (2,053).</text>
+    </svg>
+    <figcaption>Figure 1. Adoption scales monotonically with repository popularity, crossing 50% in the 50k+ star tier.</figcaption>
+  </figure>
+
+  <table>
+    <thead>
+      <tr><th>Committed agent file / ecosystem</th><th class="num">Repos (of 20,000)</th><th class="num">Share</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Any AI coding-agent file</strong></td><td class="num"><strong>4,634</strong></td><td class="num"><strong>23.2%</strong></td></tr>
+      <tr><td><code>AGENTS.md</code></td><td class="num">3,260</td><td class="num">16.3%</td></tr>
+      <tr><td><code>SKILL.md</code> (30,873 total files across census)</td><td class="num">2,455</td><td class="num">12.3%</td></tr>
+      <tr><td><code>CLAUDE.md</code> (1,505 ship both <code>CLAUDE.md</code> and <code>AGENTS.md</code>)</td><td class="num">2,053</td><td class="num">10.3%</td></tr>
+      <tr><td><code>.claude/</code> directory</td><td class="num">1,225</td><td class="num">6.1%</td></tr>
+      <tr><td><code>.agents/</code> directory (19,856 <code>.agents/skills/</code> files)</td><td class="num">1,006</td><td class="num">5.0%</td></tr>
+      <tr><td>Cursor (<code>.cursorrules</code>, <code>.cursor/</code>)</td><td class="num">385</td><td class="num">1.9%</td></tr>
+      <tr><td>MCP config (<code>.mcp.json</code>, <code>.cursor/mcp.json</code>, <code>.vscode/mcp.json</code>)</td><td class="num">313</td><td class="num">1.6%</td></tr>
+      <tr><td><code>.codex/</code> directory</td><td class="num">185</td><td class="num">0.9%</td></tr>
+      <tr><td><code>.github/agents/</code> or <code>.github/prompts/</code></td><td class="num">160</td><td class="num">0.8%</td></tr>
+      <tr><td>Gemini CLI (<code>GEMINI.md</code>, <code>.gemini/</code>)</td><td class="num">138</td><td class="num">0.7%</td></tr>
+      <tr><td><code>opencode.json</code> / Windsurf / Cline-Roo / Kiro / Aider</td><td class="num">54 / 31 / 17 / 14 / 11</td><td class="num">&lt;0.3%</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. The 95% guardrail gap: polite English vs. real blocks</h2>
+  <p>Across the top 20,000 repos, <strong>582</strong> explicitly instruct the model in Markdown prose not to read, commit, print, or log <code>.env</code> files, secrets, API keys, or credentials. Yet <strong>553 of those 582 (95.0%)</strong> ship zero technical enforcement: no <code>permissions.deny</code> rules, no <code>.claudeignore</code>, no <code>.cursorignore</code>, and no <code>.aiignore</code>.</p>
+
+  <figure>
+    <svg viewBox="0 0 700 225" role="img" aria-label="Guardrail gap across the top 20,000 GitHub repos">
+      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">The guardrail gap: missing technical controls in AI-adopting repos</text>
+      <text x="0" y="36" class="svg-muted" font-size="12">Percentage of applicable top-20,000 repos lacking the corresponding hard control</text>
+
+      <!-- Row 1: 95.0% -->
+      <text x="0" y="74" class="svg-text" font-size="12.5">Warn "never touch secrets" in prose,</text>
+      <text x="0" y="89" class="svg-muted" font-size="11.5">but have zero deny/ignore rules (553/582)</text>
+      <rect x="275" y="64" width="350" height="22" rx="3" class="svg-track"/>
+      <rect x="275" y="64" width="332.5" height="22" rx="3" class="svg-danger"/>
+      <text x="635" y="80" class="svg-mono" font-size="13" font-weight="700">95.0%</text>
+
+      <!-- Row 2: 93.5% -->
+      <text x="0" y="122" class="svg-text" font-size="12.5">Cursor repos without .cursorignore</text>
+      <text x="0" y="137" class="svg-muted" font-size="11.5">(360 of 385 Cursor-adopting repos)</text>
+      <rect x="275" y="112" width="350" height="22" rx="3" class="svg-track"/>
+      <rect x="275" y="112" width="327.3" height="22" rx="3" class="svg-danger"/>
+      <text x="635" y="128" class="svg-mono" font-size="13" font-weight="700">93.5%</text>
+
+      <!-- Row 3: 91.8% -->
+      <text x="0" y="170" class="svg-text" font-size="12.5">AI repos not gitignoring settings.local.json</text>
+      <text x="0" y="185" class="svg-muted" font-size="11.5">(4,116 of 4,486 AI repos with .gitignore)</text>
+      <rect x="275" y="160" width="350" height="22" rx="3" class="svg-track"/>
+      <rect x="275" y="160" width="321.3" height="22" rx="3" class="svg-warn"/>
+      <text x="635" y="176" class="svg-mono" font-size="13" font-weight="700">91.8%</text>
+
+      <text x="0" y="216" class="svg-muted" font-size="11.5">Across all 20,000 repos: only 48 (0.24%) ship .cursorignore, 12 (0.06%) ship .claudeignore, and 5 (0.03%) ship .aiignore.</text>
+    </svg>
+    <figcaption>Figure 2. Repositories routinely rely on English instructions in Markdown rather than enforceable ignore or deny rules.</figcaption>
+  </figure>
+
+  <h2>3. Executable &amp; supply-chain risks across the top 20,000</h2>
+  <p>Config files, workflows, devcontainers, and skills in major open-source repos now carry real code-execution and supply-chain surface:</p>
+
+  <figure>
+    <svg viewBox="0 0 700 315" role="img" aria-label="Executable and supply-chain findings in the top 20,000 repos">
+      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">Executable &amp; supply-chain findings in the top 20,000 GitHub repos</text>
+      <text x="0" y="36" class="svg-muted" font-size="12">Unique repos (workflows noted where applicable), hand-verified for precision</text>
+
+      <text x="0" y="68" class="svg-text" font-size="12">Claude Code shell hooks (74 SessionStart)</text>
+      <rect x="285" y="55" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="55" width="330" height="17" rx="3" class="svg-warn"/>
+      <text x="625" y="68" class="svg-mono" font-size="12" font-weight="600">197 repos</text>
+
+      <text x="0" y="96" class="svg-text" font-size="12">CI untrusted workflows w/ no author gate</text>
+      <rect x="285" y="83" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="83" width="286" height="17" rx="3" class="svg-danger"/>
+      <text x="625" y="96" class="svg-mono" font-size="12" font-weight="600">171 wf</text>
+
+      <text x="0" y="124" class="svg-text" font-size="12">CI agent actions pinned to mutable tag</text>
+      <rect x="285" y="111" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="111" width="263" height="17" rx="3" class="svg-accent"/>
+      <text x="625" y="124" class="svg-mono" font-size="12" font-weight="600">157 repos</text>
+
+      <text x="0" y="152" class="svg-text" font-size="12">CI untrusted trigger + code/PR write</text>
+      <rect x="285" y="139" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="139" width="236" height="17" rx="3" class="svg-danger"/>
+      <text x="625" y="152" class="svg-mono" font-size="12" font-weight="600">141 repos</text>
+
+      <text x="0" y="180" class="svg-text" font-size="12">Instructions/skills running curl | sh</text>
+      <rect x="285" y="167" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="167" width="221" height="17" rx="3" class="svg-warn"/>
+      <text x="625" y="180" class="svg-mono" font-size="12" font-weight="600">132 repos</text>
+
+      <text x="0" y="208" class="svg-text" font-size="12">Unpinned npx/uvx MCP servers</text>
+      <rect x="285" y="195" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="195" width="159" height="17" rx="3" class="svg-accent"/>
+      <text x="625" y="208" class="svg-mono" font-size="12" font-weight="600">95 repos</text>
+
+      <text x="0" y="236" class="svg-text" font-size="12">CI agent on pull_request_target</text>
+      <rect x="285" y="223" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="223" width="87" height="17" rx="3" class="svg-danger"/>
+      <text x="625" y="236" class="svg-mono" font-size="12" font-weight="600">52 repos</text>
+
+      <text x="0" y="264" class="svg-text" font-size="12">DevContainer host cred/escape mounts</text>
+      <rect x="285" y="251" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="251" width="77" height="17" rx="3" class="svg-danger"/>
+      <text x="625" y="264" class="svg-mono" font-size="12" font-weight="600">46 repos</text>
+
+      <text x="0" y="292" class="svg-text" font-size="12">SKILL.md !`cmd` preprocessing exec</text>
+      <rect x="285" y="279" width="330" height="17" rx="3" class="svg-track"/>
+      <rect x="285" y="279" width="54" height="17" rx="3" class="svg-warn"/>
+      <text x="625" y="292" class="svg-mono" font-size="12" font-weight="600">32 repos</text>
+    </svg>
+    <figcaption>Figure 3. Highest-signal executable and supply-chain findings across the top 20,000 repos.</figcaption>
+  </figure>
+
+  <table>
+    <thead>
+      <tr><th>Category / finding</th><th class="num">Count</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Official CI coding-agent actions</td><td class="num">284 repos</td><td><code>claude-code-action</code> (257), <code>codex-action</code> (22), <code>run-gemini-cli</code> (10)</td></tr>
+      <tr><td>Untrusted CI triggers (<code>issues</code>, <code>issue_comment</code>, <code>pull_request_target</code>, <code>discussion_comment</code>)</td><td class="num">410 wf</td><td>171 workflows lack a YAML author gate; top secrets passed: <code>CLAUDE_CODE_OAUTH_TOKEN</code> (201), <code>ANTHROPIC_API_KEY</code> (175), <code>APP_PRIVATE_KEY</code> (15)</td></tr>
+      <tr><td>CI coding agent with <code>allowed_non_write_users: "*"</code></td><td class="num">37 repos</td><td>Explicitly allows any GitHub account to trigger the agent</td></tr>
+      <tr><td>CI coding agent with permission prompts disabled</td><td class="num">20 repos</td><td><code>--dangerously-skip-permissions</code> / <code>--yolo</code> in workflows</td></tr>
+      <tr><td>CI coding agent passing <code>secrets: inherit</code></td><td class="num">7 repos</td><td>Exposes all repository secrets to the called workflow</td></tr>
+      <tr><td>DevContainer host credential/escape bind mounts</td><td class="num">46 repos</td><td><code>/var/run/docker.sock</code> (24), <code>~/.ssh</code> (14), <code>~/.claude</code> (10), <code>~/.codex</code> (3), <code>~/.config/gh</code> (2), <code>~/.aws</code>/<code>~/.kube</code>/<code>~/.gnupg</code>/<code>~/.npmrc</code>/<code>~/.git-credentials</code> (1 each)</td></tr>
+      <tr><td>Claude shell-executing helpers (<code>statusLine.command</code>)</td><td class="num">8 repos</td><td><code>CVE-2025-59536</code> / <code>CVE-2026-21852</code> config surface</td></tr>
+      <tr><td>Risky Bash allow rules / <code>Bash(*)</code> / <code>bypassPermissions</code></td><td class="num">69 / 8 / 3</td><td>Committed in shared repo settings (read-only commands excluded)</td></tr>
+      <tr><td><code>enableAllProjectMcpServers: true</code> / wildcard <code>mcp__*</code></td><td class="num">11 / 11</td><td>Auto-enables all repo MCP servers or tools</td></tr>
+      <tr><td>Remote third-party MCP endpoints</td><td class="num">93 repos</td><td>Includes 1 plain unencrypted non-localhost <code>http://</code> endpoint</td></tr>
+      <tr><td>VS Code tasks set to run on <code>folderOpen</code></td><td class="num">10 repos</td><td>Executes automatically when workspace is trusted</td></tr>
+      <tr><td>Hidden Unicode Tag / BiDi chars in instructions</td><td class="num">0 malicious</td><td>The 1 match in 20,000 repos was a security-education skill demonstrating the attack</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note"><strong>Note on trust boundaries:</strong> Claude Code hooks and VS Code <code>folderOpen</code> tasks do not run on <code>git clone</code>; they execute once you open the repo and accept workspace trust. Treat <code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.devcontainer/devcontainer.json</code>, and <code>SKILL.md</code> like <code>Makefile</code> or <code>package.json</code> scripts.</p>
+
+  <h2>4. Plaintext passwords saved by "Always allow"</h2>
+  <p>A developer's local <code>.claude/settings.local.json</code> stores every command clicked "Always allow" verbatim. Because 91.8% of AI-adopting top repos don't gitignore <code>settings.local.json</code>, inline passwords and bearer tokens end up in public git history.</p>
+  <p>We reviewed 24-repo targeted samples of public <code>settings.local.json</code> files matching four patterns (filtering out <code>localhost</code>, Docker service names, RFC 1918 private IPs, and placeholders):</p>
+
+  <table>
+    <thead>
+      <tr><th>Pattern inside <code>settings.local.json</code></th><th class="num">GitHub files (same day)</th><th class="num">Sample repos with plaintext remote secret</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>Bearer</code> header</td><td class="num">982</td><td class="num">13 of 24</td></tr>
+      <tr><td><code>PGPASSWORD</code> variable</td><td class="num">844</td><td class="num">13 of 24</td></tr>
+      <tr><td><code>postgresql://</code> URL</td><td class="num">658</td><td class="num">12 of 24</td></tr>
+      <tr><td><code>sshpass</code> password</td><td class="num">165</td><td class="num">7 of 24</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. Long-tail configs (1,037 repos) &amp; home-folder backups (223 repos)</h2>
+  <p>Top open-source repos rarely leak live secrets directly inside agent configs: across all 20,000 top repos, hand review confirmed just <strong>1</strong> live-looking OpenAI key inside a committed <code>SKILL.md</code> (plus 1 fine-grained GitHub PAT in a workflow and 1 MongoDB Atlas URI in <code>.env</code>). Personal repositories and public dotfile backups leak credentials far more frequently.</p>
+
+  <table>
+    <thead>
+      <tr><th>Finding in home-folder / dotfile sample (n=223)</th><th class="num">Repos</th><th class="num">Share</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Shell history committed (<code>.zsh_history</code>, <code>.bash_history</code>)</td><td class="num">43</td><td class="num">19.3%</td></tr>
+      <tr><td>Claude Code session transcripts (<code>.claude/projects/*.jsonl</code>)</td><td class="num">33</td><td class="num">14.8%</td></tr>
+      <tr><td>aider settings or chat history</td><td class="num">33</td><td class="num">14.8%</td></tr>
+      <tr><td>Codex login (<code>.codex/auth.json</code>)</td><td class="num">29</td><td class="num">13.0%</td></tr>
+      <tr><td>Claude Code shell snapshots</td><td class="num">20</td><td class="num">9.0%</td></tr>
+      <tr><td>Claude subscription login (<code>.claude/.credentials.json</code>)</td><td class="num">17</td><td class="num">7.6%</td></tr>
+      <tr><td>Saved git passwords (<code>.git-credentials</code>)</td><td class="num">11</td><td class="num">4.9%</td></tr>
+      <tr><td><strong>Any usable credential</strong></td><td class="num"><strong>63</strong></td><td class="num"><strong>28.3%</strong></td></tr>
+    </tbody>
+  </table>
+  <p>In the broader 1,037-repo agent-config sample, <strong>17.5%</strong> (181) shipped Claude hooks, <strong>12.0%</strong> (124) committed <code>settings.local.json</code>, <strong>11.3%</strong> (117) pre-approved risky Bash commands, <strong>3.5%</strong> (36) committed <code>~/.claude.json</code>, and <strong>1.4%</strong> (14) leaked a usable secret. Same-day GitHub totals: 96,000 <code>.claude/settings.json</code> files, 85,760 <code>settings.local.json</code> files, 104,832 <code>.mcp.json</code> files, 18,272 <code>~/.claude.json</code> files, 1,560 Claude session transcripts, 61 <code>.codex/auth.json</code> files, and 21 <code>.claude/.credentials.json</code> files.</p>
+
+  <h2>What to do right now</h2>
+  <ol>
+    <li><strong>Put agent state in your global <code>~/.gitignore_global</code>:</strong>
+<pre><code>.claude/settings.local.json
+.claude/.credentials.json
+.claude/projects/
+.claude/shell-snapshots/
+.claude.json
+.codex/auth.json
+.env
+.env.*</code></pre>
+    </li>
+    <li><strong>Replace Markdown wishes with real guardrails.</strong> Add <code>permissions.deny</code> rules plus OS-level sandboxing (<code>denyRead</code> + <code>allowUnsandboxedCommands: false</code>), <code>.cursorignore</code> / <code>.claudeignore</code>, and <code>disableSkillShellExecution: true</code> if you don't need <code>!`cmd`</code> preprocessing.</li>
+    <li><strong>Never click "Always allow" on commands with inline secrets.</strong> Check your local <code>.claude/settings.local.json</code> for old <code>PGPASSWORD</code>, <code>Bearer</code>, or <code>sshpass</code> entries.</li>
+    <li><strong>Don't bind-mount <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.ssh</code>, or <code>/var/run/docker.sock</code> into DevContainers.</strong> Use isolated Docker named volumes (<code>type=volume</code>) instead.</li>
+    <li><strong>Gate CI coding agents and pin action SHAs.</strong> Avoid <code>pull_request_target</code> and <code>allowed_non_write_users: "*"</code>, require <code>author_association</code> in <code>['OWNER','MEMBER','COLLABORATOR']</code>, pass event bodies via env vars (never inside <code>run:</code>), and pin actions to 40-char commit SHAs.</li>
+    <li><strong>Run the scanner locally or in CI</strong> (offline by default, zero dependencies, pure Python stdlib):
+<pre><code>uvx offleash                  # local files only, zero network
+uvx offleash --fixes          # print copy-pasteable .gitignore &amp; settings.json snippets
+uvx offleash --repo-only .    # audit committed repo files in CI</code></pre>
+    </li>
+  </ol>
+
+  <h2>Methodology &amp; limits</h2>
+  <ul>
+    <li><strong>Sampling:</strong> The top-20,000 cohort is an exhaustive population slice (every non-fork public repo &ge; 2,593 stars). The 1,037 agent-config and 223 home-folder cohorts come from relevance-ranked GitHub code search, so their percentages describe those samples rather than uniform random draws across all of GitHub.</li>
+    <li><strong>File cap:</strong> Up to 80 matched files (&le; 2 MB each) were downloaded per repo, which can undercount very large monorepos (the path census is unaffected up to 200 interesting paths per repo).</li>
+    <li><strong>Heuristic detection:</strong> Because we never test credentials live, "usable" means matches a real credential format and passes placeholder, entropy, and local-host filters. High-severity findings in the top 20,000 were hand-reviewed to remove test fixtures and placeholders, though some revoked tokens may remain.</li>
+    <li><strong>Auditability:</strong> Every check and safety guard is open source at <a href="https://github.com/offleash-sec/offleash">github.com/offleash-sec/offleash</a> (single subprocess allowlist in <code>runner.py</code>, read-only Postgres wire client in <code>pgwire.py</code>, and 22 automated safety mutation checks in <code>tools/mutation_check.py</code>).</li>
+  </ul>
+
+  <footer>
+    <a href="https://github.com/offleash-sec/offleash">github.com/offleash-sec/offleash</a> &middot; <a href="https://github.com/offleash-sec/offleash/blob/main/study/REPORT.md">Markdown source</a> &middot; MIT License
+  </footer>
+</main>
+</body>
+</html>

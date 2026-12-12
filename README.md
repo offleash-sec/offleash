@@ -63,9 +63,9 @@ jobs:
 For CI or auditing someone else's repo. Inside a git repo, it reads **git-tracked files only** (`git ls-files`), rejects symlinks outside the repo, ignores your home folder and shell environment, and makes zero network calls.
 
 It checks for:
-- **Shared agent settings & CI workflows:** `bypassPermissions`, `Bash(*)`, risky pre-approved commands, wildcard `mcp__*`, hooks (`SessionStart` and others), `enableAllProjectMcpServers`, missing secret `permissions.deny` rules, Codex `danger-full-access`, VS Code `chat.tools.autoApprove` / `folderOpen` tasks, devcontainer host mounts (`~/.aws`, `~/.ssh`, `docker.sock`), and GitHub Actions running coding agents on `pull_request_target` / untrusted triggers with write access, `allowed_non_write_users: "*"`, or shell-interpolated issue/PR bodies.
+- **Shared agent settings & CI workflows:** `bypassPermissions`, `Bash(*)`, risky pre-approved commands, wildcard `mcp__*`, hooks (`SessionStart` and others), `enableAllProjectMcpServers`, missing secret `permissions.deny` rules, shell-executing helpers (`apiKeyHelper`, `awsAuthRefresh`, `statusLine.command`) and proxy/base-URL env overrides (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `NODE_OPTIONS`, `LD_PRELOAD`), Codex `danger-full-access`, VS Code `chat.tools.autoApprove` / `folderOpen` tasks, devcontainer host mounts (`~/.aws`, `~/.ssh`, `docker.sock`), and GitHub Actions running coding agents on `pull_request_target` / untrusted triggers with write access, `allowed_non_write_users: "*"`, or shell-interpolated issue/PR bodies.
 - **Plaintext secrets in agent configs:** passwords and tokens saved verbatim by "Always allow" (`PGPASSWORD=... psql`, `sshpass -p ...`, `Authorization: Bearer ...`, `postgresql://...`), hooks, and MCP configs.
-- **Unpinned MCP packages & hidden prompt injection:** unpinned `npx`/`uvx` MCP servers, remote HTTP/HTTPS MCP endpoints, and invisible Unicode Tag / BiDi override characters in `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and `.cursorrules`.
+- **Skills, unpinned MCP packages & hidden prompt injection:** `` !`cmd` `` preprocessing shell execution in `SKILL.md` / `.claude/commands/`, unpinned `npx`/`uvx` MCP servers, remote HTTP/HTTPS MCP endpoints, and invisible Unicode Tag / BiDi override characters in `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and `.cursorrules`.
 - **Machine files committed by mistake:** `.claude/settings.local.json`, `~/.claude.json`, `.claude/.credentials.json`, `.codex/auth.json`, Claude session transcripts & shell snapshots, shell history, `.aws/credentials`, kubeconfigs, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, Docker logins, `.tfvars`, and non-empty Terraform state.
 
 Placeholders (`sk_live_xxxx`, `<your-key>`, `YOUR_API_KEY_HERE`, `password@localhost`, Supabase's public `supabase-demo` key) are ignored; test fixtures are downgraded to `info`.
@@ -83,4 +83,4 @@ Security CLIs should be small enough to read before you run them:
 
 ## Research report
 
-Read our empirical study of public GitHub repositories in [study/REPORT.md](study/REPORT.md) (or online at https://offleash-sec.github.io/offleash/).
+Read our empirical study of the top 20,000 GitHub repositories (+ 1,260 sampled repos) in [study/REPORT.md](study/REPORT.md) or online at https://offleash-sec.github.io/offleash/.

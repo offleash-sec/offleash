@@ -631,5 +631,65 @@ class TerraformTests(Base):
         self.assertEqual(found[0]["environment"], "production")
 
 
+class WorkflowRunScannerTests(Base):
+    def test_multiline_run_linear_time_and_block_boundary(self) -> None:
+        import time
+        long_block = "\n".join(f"          echo line {i} --flag value" for i in range(300))
+        wf = (
+            "on: [issue_comment]\n"
+            "jobs:\n"
+            "  a:\n"
+            "    steps:\n"
+            "      - uses: anthropics/claude-code-action@v1\n"
+            "      - run: |\n"
+            f"{long_block}\n"
+            "        env:\n"
+            "          BODY: ${{ github.event.issue.body }}\n"
+        )
+        self.box.write(".github/workflows/long.yml", wf)
+        t0 = time.monotonic()
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertNotIn("workflow.agent-shell-injection", rules)
+
+    def test_multiline_run_detects_event_interpolation_after_blank_line(self) -> None:
+        wf = (
+            "on: [issue_comment]\n"
+            "jobs:\n"
+            "  a:\n"
+            "    steps:\n"
+            "      - uses: anthropics/claude-code-action@v1\n"
+            "      - run: |\n"
+            "          echo hi\n"
+            "\n"
+            "          echo ${{ github.event.issue.body }}\n"
+        )
+        self.box.write(".github/workflows/inj.yml", wf)
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertIn("workflow.agent-shell-injection", rules)
+
+    def test_skill_shell_exec_ignores_inline_code_bangs_and_go_local_dsn(self) -> None:
+        self.box.write(".claude/skills/xlsx/SKILL.md",
+                       "Fix `#REF!`, `#VALUE!`, `feat!`, and `!` operators. Also `` `!`cmd` ``.\n")
+        self.box.write(".github/workflows/ci.yml",
+                       "DSN: mysql://root:supersecret99@tcp(127.0.0.1:3306)/app\n"
+                       "OPENAI_API_KEY: sk-test-key-1234567890abcdefghijklmnopqrstuvwxyz123456\n")
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertNotIn("instructions.skill-shell-exec", rules)
+        self.assertNotIn("db.password-in-repo", rules)
+        self.assertNotIn("token.openai-key", rules)
+
+    def test_devcontainer_bind_mount_vs_named_volume(self) -> None:
+        self.box.write(".devcontainer/devcontainer.json",
+                       '{"mounts": ["source=claude-code-config,target=/home/node/.claude,type=volume"],'
+                       '"customizations": {"vscode": {"extensions": ["anthropic.claude-code"]}}}')
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertNotIn("devcontainer.host-credential-mount", rules)
+        self.box.write(".devcontainer/devcontainer.json",
+                       '{"mounts": ["source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"]}')
+        rules = {f["rule"] for f in self.box.report("--repo-only")["findings"]}
+        self.assertIn("devcontainer.host-credential-mount", rules)
+
+
 if __name__ == "__main__":
     unittest.main()
