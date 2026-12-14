@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What AI coding agents leave behind in the top 20,000 GitHub repos</title>
-<meta name="description" content="An empirical snapshot of 20,000 highly starred public GitHub repositories: 53.7% AI agent adoption above 50k stars, SKILL.md surpassing CLAUDE.md in frequency, 10 read-write DevContainer ~/.claude host bind mounts, and 268 repos running official CI coding agents.">
+<title>What AI coding agents leave behind in 20,000 popular GitHub repos</title>
+<meta name="description" content="A scan of 20,000 popular GitHub repositories found 4,638 with AI coding-agent files. We looked at skills, shared settings, CI workflows and Dev Container mounts.">
 <style>
   :root {
     --bg: #ffffff;
@@ -235,50 +235,72 @@
     font-size: 14px;
     color: var(--muted);
   }
+  /* Contain long code, figure and table content on narrow screens. */
+  main { overflow-wrap: anywhere; }
+  .compare { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+  .panel, .kpi { min-width: 0; }
+  .compare pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 410px) { .try-box pre code { font-size: 11.5px; } }
+  .table-scroll, .chart-scroll { max-width: 100%; overflow-x: auto; }
+  .table-scroll table { min-width: 560px; }
+  .chart-scroll svg { min-width: 620px; }
+  @media (max-width: 650px) {
+    main { padding: 24px 16px 48px; }
+    h1 { font-size: 26px; }
+    figure { padding: 10px; }
+    .kpi { padding: 12px; }
+    .try-box pre, .compare pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .table-scroll, .chart-scroll { border-right: 1px solid var(--border); }
+    .scroll-hint { display: block; margin: 10px 0; font-size: 13px; color: var(--muted); }
+  }
+  @media (min-width: 651px) { .scroll-hint { display: none; } }
 </style>
 </head>
 <body>
 <main>
   <header>
     <p class="eyebrow">December 2026 &middot; Empirical study from <a href="https://github.com/offleash-sec/offleash">offleash</a> (open-source, zero-dependency Python CLI)</p>
-    <h1>What AI coding agents leave behind in the top 20,000 GitHub repos</h1>
-    <p class="subtitle">A snapshot of 20,000 highly starred public non-fork GitHub repositories (2,593 to 568,713 stars, median 5,006) plus targeted samples of 1,037 agent-config repos and 223 home-folder/dotfile repos (21,240 unique repos).</p>
+    <h1>What AI coding agents leave behind in 20,000 popular GitHub repos</h1>
+    <p class="subtitle">We found coding-agent files in 4,638 of 20,000 highly starred public repositories. More projects included <code>SKILL.md</code> than <code>CLAUDE.md</code>. We also looked at which files a development container can share with the host.</p>
   </header>
-
-  <div class="note">
-    <strong>Disclosure &amp; scope:</strong> Aggregate counts only. No repository name, username, hostname, raw credential, or search query is published, and no credential-like value was ever tested or used. Before publication, we privately notified Anthropic Security, OpenAI Security, and 74 reachable repository owners, and deleted all downloaded credential-bearing files and owner-outreach records. Sanitized totals are published in <a href="https://github.com/offleash-sec/offleash/blob/main/study/aggregate_summary.json">study/aggregate_summary.json</a>.
-  </div>
 
   <div class="kpis">
     <div class="kpi">
       <div class="num accent">53.7%</div>
-      <div class="lbl">of 50k+ star repos ship AI agent files (4,638 / 20,000 = 23.2% overall)</div>
+      <div class="lbl">of repos with 50,000+ stars had agent files, versus 23.2% overall</div>
     </div>
     <div class="kpi">
       <div class="num danger">10 / 10</div>
-      <div class="lbl">DevContainer <code>~/.claude</code> host bind mounts are read-write</div>
+      <div class="lbl">repos mounting the host’s <code>~/.claude</code> requested write access</div>
     </div>
     <div class="kpi">
       <div class="num warn">197</div>
-      <div class="lbl">repos ship Claude shell hooks (74 <code>SessionStart</code>, 8 helper cmds)</div>
+      <div class="lbl">repos included Claude shell hooks, 74 at session start</div>
     </div>
     <div class="kpi">
       <div class="num danger">37</div>
-      <div class="lbl">CI coding-agent repos set <code>allowed_non_write_users: "*"</code> (24 w/ write)</div>
+      <div class="lbl">repos allowed non-writers in CI agent settings, 24 with write permissions.</div>
     </div>
   </div>
 
   <div class="try-box">
-    <strong>Check your own repo offline in 10 seconds</strong> (reads tracked files on disk, zero network calls once installed):
-<pre><code>uvx offleash --repo-only --fixes .</code></pre>
-    Or run <code>uvx offleash --fixes</code> to also inspect local machine targets (<code>.env</code>, <code>~/.aws</code>, <code>~/.kube</code>, <code>~/.ssh</code>) and <code>--live</code> to verify Postgres table ownership or IAM delete permissions read-only. <a href="https://github.com/offleash-sec/offleash">Source &amp; 22 safety mutation checks &rarr;</a>
+    <strong>Check a repository</strong>
+<pre><code>uvx offleash@0.1.0 --repo-only --fixes .</code></pre>
+    <code>uvx</code> can download the package. Once installed, this scan reads tracked files on disk in a Git checkout and runs offline. It prints suggested changes without editing files.
+    <a href="https://github.com/offleash-sec/offleash">Source</a> · <a href="https://github.com/offleash-sec/offleash/blob/main/tools/mutation_check.py">22 safety mutation checks</a>
   </div>
 
-  <h2>1. Adoption across 20,000 highly starred GitHub repos</h2>
-  <p>Across 20,000 highly starred public non-fork repositories, <strong>4,638 (23.2%)</strong> commit AI coding-agent files, rising monotonically with stars to <strong>53.7%</strong> (295 of 549) above 50,000 stars. In this snapshot, <code>AGENTS.md</code> appears in <strong>3,260</strong> repos (16.3%), <code>SKILL.md</code> in <strong>2,455</strong> repos (12.3%, 30,873 files in census), and <code>CLAUDE.md</code> in <strong>2,053</strong> repos (10.3%; 1,505 ship both).</p>
+  <div class="note">
+    <strong>What we measured.</strong> We inspected committed files. We could not see local policies or whether anyone ran a configuration. We never tested discovered credentials. <a href="#scope">Sampling and disclosure</a> · <a href="https://github.com/offleash-sec/offleash/blob/main/study/aggregate_summary.json">Aggregate counts</a>
+  </div>
+  <p class="scroll-hint">Swipe across charts and tables to see all columns.</p>
+
+  <h2>1. Which agent files do projects commit?</h2>
+  <p>Across 20,000 highly starred public non-fork repositories, <strong>4,638 (23.2%)</strong> contain AI coding-agent files. Among the 549 repos with at least 50,000 stars, 295 (<strong>53.7%</strong>) had these files. In this snapshot, <code>AGENTS.md</code> appears in <strong>3,260</strong> repos (16.3%), <code>SKILL.md</code> in <strong>2,455</strong> repos (12.3%, 30,873 files in census), and <code>CLAUDE.md</code> in <strong>2,053</strong> repos (10.3%; 1,505 also contain <code>AGENTS.md</code>).</p>
 
   <figure>
-    <svg viewBox="0 0 700 245" role="img" aria-label="AI coding-agent adoption by GitHub star tier">
+    <div class="chart-scroll" tabindex="0" role="region" aria-label="Scrollable figure">
+    <svg viewBox="0 0 725 245" role="img" aria-label="Agent files by GitHub star tier">
       <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">AI coding-agent file presence by star tier (n = 20,000 repos)</text>
       <text x="0" y="36" class="svg-muted" font-size="12">Share of repos containing AGENTS.md, SKILL.md, CLAUDE.md, Cursor, MCP, Copilot, Codex, or Gemini files</text>
 
@@ -307,11 +329,13 @@
       <rect x="215" y="194" width="66" height="20" rx="3" class="svg-accent"/>
       <text x="605" y="208" class="svg-mono" font-size="12.5" font-weight="600">17.5% (1,744)</text>
 
-      <text x="0" y="238" class="svg-muted" font-size="11.5">Exact sum across all 5 tiers: 4,638 / 20,000 (23.2%). Leaders: AGENTS.md (3,260), SKILL.md (2,455), CLAUDE.md (2,053).</text>
+      <text x="0" y="238" class="svg-muted" font-size="11.5">Overall, 4,638 of 20,000 repos (23.2%) contained at least one agent file.</text>
     </svg>
-    <figcaption>Figure 1. Committed agent file presence scales monotonically with star count, crossing 50% above 50,000 stars.</figcaption>
+    </div>
+    <figcaption>Figure 1. The share of repos with at least one agent file increases with each star tier.</figcaption>
   </figure>
 
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable data table">
   <table>
     <thead>
       <tr><th>Committed file / ecosystem</th><th class="num">Repos (of 20,000)</th><th class="num">Share</th></tr>
@@ -331,20 +355,23 @@
       <tr><td><code>.claudeignore</code> <em>(unsupported; Claude Code ignores it)</em></td><td class="num">12</td><td class="num">0.06%</td></tr>
     </tbody>
   </table>
+  </div>
 
-  <h2>2. DevContainer "sandboxes" bind-mounting host <code>~/.claude</code> &amp; <code>~/.codex</code></h2>
-  <p>Developers commonly run coding agents inside a DevContainer to isolate the agent from their laptop. Excluding safe Docker named volumes (<code>type=volume</code>), JSONC comments, and IDE extension IDs, <strong>43 unique repositories</strong> declare host bind mounts of sensitive credential or escape paths inside <code>.devcontainer/devcontainer.json</code>. Every single one of the <strong>10</strong> <code>~/.claude</code> host bind mounts we verified was <strong>read-write</strong>.</p>
+  <h2>2. Which host files can a development container access?</h2>
+  <p>We found <strong>43 of 20,000 repositories</strong> whose Dev Container configurations requested access to sensitive host paths. Ten specified a bind mount of <code>~/.claude</code>. All ten allowed writes. We excluded named volumes, comments and extension IDs. A repository may specify more than one mount.</p>
+  <p>If the container runs with the mount active, it can share settings and transcripts stored there, subject to file permissions. Credential storage varies. On macOS, Claude Code normally uses Keychain. See <a href="https://code.claude.com/docs/en/authentication">Claude Code authentication</a>.</p>
 
   <figure>
-    <svg viewBox="0 0 700 155" role="img" aria-label="Host ~/.claude bind-mount container escape diagram">
-      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">How a read-write ~/.claude bind mount bridges a DevContainer sandbox back to the host</text>
+    <div class="chart-scroll" tabindex="0" role="region" aria-label="Scrollable figure">
+    <svg viewBox="0 0 700 155" role="img" aria-label="The host and container share a directory">
+      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">A read-write mount shares the same files in both places</text>
 
       <!-- Host box -->
       <rect x="0" y="34" width="215" height="92" rx="6" class="svg-stroke"/>
       <text x="12" y="54" class="svg-text" font-size="12.5" font-weight="700">Host laptop (~/.claude)</text>
-      <text x="12" y="74" class="svg-mono" font-size="11.5">.credentials.json (OAuth)</text>
+      <text x="12" y="74" class="svg-mono" font-size="11.5">Login file, if present</text>
       <text x="12" y="92" class="svg-mono" font-size="11.5">settings.json (host hooks)</text>
-      <text x="12" y="110" class="svg-mono" font-size="11.5">projects/*.jsonl (all repos)</text>
+      <text x="12" y="110" class="svg-mono" font-size="11.5">Local transcripts</text>
 
       <!-- Arrow -->
       <line x1="222" y1="80" x2="318" y2="80" stroke="var(--danger)" stroke-width="2.5"/>
@@ -356,58 +383,58 @@
       <!-- Container box -->
       <rect x="326" y="34" width="372" height="92" rx="6" class="svg-stroke-danger"/>
       <text x="338" y="54" class="svg-text" font-size="12.5" font-weight="700">DevContainer (/home/vscode/.claude)</text>
-      <text x="338" y="74" class="svg-text" font-size="12">1. Agent/code inside container reads host OAuth &amp; transcripts.</text>
-      <text x="338" y="94" class="svg-text" font-size="12">2. Writing a SessionStart hook into mounted settings.json</text>
-      <text x="338" y="111" class="svg-text" font-size="12">   executes on the host laptop on the next host session.</text>
+      <text x="338" y="74" class="svg-text" font-size="12">The container can read files it has permission to access.</text>
+      <text x="338" y="94" class="svg-text" font-size="12">Changes to writable files here also change</text>
+      <text x="338" y="111" class="svg-text" font-size="12">the same files on the host.</text>
 
-      <text x="0" y="148" class="svg-muted" font-size="11.5">Requires opening the repo in a DevContainer when ~/.claude exists on the host. Fix: mount a Docker named volume (type=volume).</text>
+      <text x="0" y="148" class="svg-muted" font-size="11.5">For separate container state, use a dedicated named volume.</text>
     </svg>
+    </div>
     <figcaption>Figure 2. All 10 verified ~/.claude bind mounts (plus 2 of 3 ~/.codex bind mounts) are read-write.</figcaption>
   </figure>
 
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable data table">
   <table>
     <thead>
       <tr><th>Host path bind-mounted</th><th class="num">Repos</th><th class="num">Read-write</th><th class="num">Read-only</th><th>Notes</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>~/.claude</code></td><td class="num"><strong>10</strong></td><td class="num"><strong>10</strong></td><td class="num">0</td><td>Host OAuth tokens, cross-repo transcripts, writable host hooks</td></tr>
-      <tr><td><code>~/.codex</code></td><td class="num"><strong>3</strong></td><td class="num">2</td><td class="num">1</td><td>Host <code>auth.json</code> login and config</td></tr>
-      <tr><td><code>~/.ssh</code></td><td class="num">13</td><td class="num">6</td><td class="num">7</td><td>Read-only still exposes unencrypted SSH private keys</td></tr>
-      <tr><td><code>/var/run/docker.sock</code></td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td>Often deliberate Docker-from-Docker dev setups; root-equivalent host access</td></tr>
-      <tr><td><code>~/.npmrc</code> / <code>~/.config/gh</code></td><td class="num">2 / 2</td><td class="num">2 / 1</td><td class="num">0 / 1</td><td>npm publish tokens or GitHub CLI OAuth tokens</td></tr>
-      <tr><td><code>~/.git-credentials</code> / <code>~/.gnupg</code></td><td class="num">1 / 1</td><td class="num">1 / 1</td><td class="num">0 / 0</td><td>Saved git passwords or GPG signing keys</td></tr>
+      <tr><td><code>~/.claude</code></td><td class="num"><strong>10</strong></td><td class="num"><strong>10</strong></td><td class="num">0</td><td>May share settings, transcripts and file-based credentials</td></tr>
+      <tr><td><code>~/.codex</code></td><td class="num"><strong>3</strong></td><td class="num">2</td><td class="num">1</td><td>May share login files and settings</td></tr>
+      <tr><td><code>~/.ssh</code></td><td class="num">13</td><td class="num">6</td><td class="num">7</td><td>Read-only access can still reveal private key files</td></tr>
+      <tr><td><code>/var/run/docker.sock</code></td><td class="num">21</td><td class="num">21</td><td class="num">0</td><td>May grant broad access to the Docker daemon</td></tr>
+      <tr><td><code>~/.npmrc</code> / <code>~/.config/gh</code></td><td class="num">2 / 2</td><td class="num">2 / 1</td><td class="num">0 / 1</td><td>May share npm or GitHub CLI credentials</td></tr>
+      <tr><td><code>~/.git-credentials</code> / <code>~/.gnupg</code></td><td class="num">1 / 1</td><td class="num">1 / 1</td><td class="num">0 / 0</td><td>May share stored Git credentials or GPG keys</td></tr>
     </tbody>
   </table>
+  </div>
 
   <div class="compare">
     <div class="panel bad">
       <div class="tag">Bind mount seen in 10 repos (all read-write)</div>
-<pre><code>// .devcontainer/devcontainer.json
-"mounts": [
-  "source=${localEnv:HOME}/.claude,
-   target=/home/vscode/.claude,type=bind"
-]
-// Exposes host OAuth tokens + writable
-// host settings.json hooks inside sandbox</code></pre>
+<pre><code>{
+  "mounts": [
+    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind"
+  ]
+}</code></pre>
     </div>
     <div class="panel good">
       <div class="tag">Isolated Docker named volume</div>
-<pre><code>// .devcontainer/devcontainer.json
-"mounts": [
-  "source=claude-cfg-${devcontainerId},
-   target=/home/vscode/.claude,type=volume"
-]
-// Isolated per container; no host
-// credentials or hooks exposed</code></pre>
+<pre><code>{
+  "mounts": [
+    "source=claude-cfg-${devcontainerId},target=/home/vscode/.claude,type=volume"
+  ]
+}</code></pre>
     </div>
   </div>
 
-  <h2>3. Executable configs, skills, MCP servers &amp; opened CI coding agents</h2>
-  <p>Because <code>anthropics/claude-code-action</code> enforces repository write access internally by default, we do <strong>not</strong> count Anthropic's standard <code>issue_comment</code> quickstart as ungated. Below are the verified executable, supply-chain, and opened-CI findings across the 20,000 repos:</p>
+  <h2>3. Hooks, skills, MCP servers and CI workflows</h2>
+  <p>We counted repositories with matching configuration. A repository can appear in several categories. The <a href="https://github.com/anthropics/claude-code-action/blob/main/src/github/validation/permissions.ts">Claude Action checks actor permissions</a> by default. Actual access depends on the action version, job conditions and token permissions.</p>
 
   <figure>
+    <div class="chart-scroll" tabindex="0" role="region" aria-label="Scrollable figure">
     <svg viewBox="0 0 700 285" role="img" aria-label="Executable and supply-chain findings across 20,000 repos">
-      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">Executable, MCP &amp; opened-CI findings across 20,000 repos</text>
+      <text x="0" y="18" class="svg-text" font-size="14" font-weight="600">Configuration patterns in 20,000 repos</text>
       <text x="0" y="36" class="svg-muted" font-size="12">Unique repositories per finding (excluding default write-gated claude-code-action templates)</text>
 
       <text x="0" y="68" class="svg-text" font-size="12">Claude Code shell hooks (74 SessionStart)</text>
@@ -420,7 +447,7 @@
       <rect x="285" y="83" width="263" height="17" rx="3" class="svg-accent"/>
       <text x="625" y="96" class="svg-mono" font-size="12" font-weight="600">157 repos</text>
 
-      <text x="0" y="124" class="svg-text" font-size="12">Instructions/skills running curl | sh</text>
+      <text x="0" y="124" class="svg-text" font-size="12">Instructions suggesting curl | sh</text>
       <rect x="285" y="111" width="330" height="17" rx="3" class="svg-track"/>
       <rect x="285" y="111" width="221" height="17" rx="3" class="svg-warn"/>
       <text x="625" y="124" class="svg-mono" font-size="12" font-weight="600">132 repos</text>
@@ -435,7 +462,7 @@
       <rect x="285" y="167" width="87" height="17" rx="3" class="svg-danger"/>
       <text x="625" y="180" class="svg-mono" font-size="12" font-weight="600">52 repos</text>
 
-      <text x="0" y="208" class="svg-text" font-size="12">DevContainer host cred/escape mounts</text>
+      <text x="0" y="208" class="svg-text" font-size="12">Sensitive host paths in Dev Containers</text>
       <rect x="285" y="195" width="330" height="17" rx="3" class="svg-track"/>
       <rect x="285" y="195" width="72" height="17" rx="3" class="svg-danger"/>
       <text x="625" y="208" class="svg-mono" font-size="12" font-weight="600">43 repos</text>
@@ -445,14 +472,16 @@
       <rect x="285" y="223" width="62" height="17" rx="3" class="svg-danger"/>
       <text x="625" y="236" class="svg-mono" font-size="12" font-weight="600">37 repos</text>
 
-      <text x="0" y="264" class="svg-text" font-size="12">SKILL.md !`cmd` preprocessing exec</text>
+      <text x="0" y="264" class="svg-text" font-size="12">Inline shell commands in skills</text>
       <rect x="285" y="251" width="330" height="17" rx="3" class="svg-track"/>
       <rect x="285" y="251" width="54" height="17" rx="3" class="svg-warn"/>
       <text x="625" y="264" class="svg-mono" font-size="12" font-weight="600">32 repos</text>
     </svg>
-    <figcaption>Figure 3. Highest-signal executable, MCP, DevContainer, and opened-CI findings across 20,000 repos.</figcaption>
+    </div>
+    <figcaption>Figure 3. Number of repositories with each configuration pattern.</figcaption>
   </figure>
 
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable data table">
   <table>
     <thead>
       <tr><th>Category / finding</th><th class="num">Repos</th><th>Notes</th></tr>
@@ -463,19 +492,20 @@
       <tr><td>CI coding agent on <code>pull_request_target</code></td><td class="num">52</td><td>25 check out <code>github.event.pull_request.head</code> in the same workflow</td></tr>
       <tr><td>CI permission prompts disabled</td><td class="num">20</td><td><code>--dangerously-skip-permissions</code> / <code>--yolo</code> in workflows</td></tr>
       <tr><td>CI untrusted trigger + write (opened or ungated)</td><td class="num">16</td><td>Excludes default write-gated <code>claude-code-action</code> templates</td></tr>
-      <tr><td>CI passing <code>secrets: inherit</code></td><td class="num">7</td><td>Exposes all repository secrets to the called coding-agent workflow</td></tr>
+      <tr><td>CI passing <code>secrets: inherit</code></td><td class="num">7</td><td>Passes the secrets available to the calling workflow</td></tr>
       <tr><td>Claude shell-executing helpers (<code>statusLine.command</code>)</td><td class="num">8</td><td><code>CVE-2025-59536</code> / <code>CVE-2026-21852</code> config surface</td></tr>
       <tr><td>Risky Bash allow rules / <code>Bash(*)</code> / <code>bypassPermissions</code></td><td class="num">69 / 8 / 3</td><td>Committed in shared repo settings (read-only commands excluded)</td></tr>
       <tr><td><code>enableAllProjectMcpServers: true</code> / wildcard <code>mcp__*</code></td><td class="num">11 / 11</td><td>Auto-enables all repo MCP servers or tools</td></tr>
       <tr><td>Remote third-party HTTP/HTTPS MCP endpoints</td><td class="num">93</td><td>External MCP hosts outside localhost</td></tr>
-      <tr><td>VS Code tasks set to run on <code>folderOpen</code></td><td class="num">10</td><td>Executes automatically when workspace trust is accepted</td></tr>
+      <tr><td>VS Code tasks set to run on <code>folderOpen</code></td><td class="num">10</td><td>Configured to run on folder open, subject to user settings</td></tr>
       <tr><td>Hidden Unicode Tag / BiDi chars in instructions</td><td class="num">0 malicious</td><td>The 1 match in 20,000 repos was a security-education skill demonstrating the attack</td></tr>
     </tbody>
   </table>
+  </div>
 
   <div class="compare">
     <div class="panel bad">
-      <div class="tag">Opened CI coding agent (37 repos; 24 w/ write)</div>
+      <div class="tag">Illustrative workflow with broad permissions</div>
 <pre><code>on: [issue_comment]
 permissions:
   contents: write
@@ -504,11 +534,11 @@ jobs:
     </div>
   </div>
 
-  <p class="note"><strong>Note on trust boundaries:</strong> Claude Code hooks and VS Code <code>folderOpen</code> tasks do not run on <code>git clone</code>; they execute after you open the repo and accept workspace trust. Treat <code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.devcontainer/devcontainer.json</code>, and <code>SKILL.md</code> like <code>Makefile</code> or <code>package.json</code> scripts.</p>
+  <p class="note">Cloning a repository alone does not run these hooks or tasks. Execution depends on the client, trust settings and how the session starts.</p>
 
-  <h2>4. Targeted samples: long-tail configs (1,037) &amp; home-folder backups (223)</h2>
-  <p>Highly starred open-source repos rarely leak raw secrets directly inside agent configs: across the 20,000 repos, hand review found <strong>1</strong> credential-like OpenAI key inside a committed <code>SKILL.md</code> (plus 1 fine-grained GitHub PAT in a workflow and 1 MongoDB URI in <code>.env</code>). Personal repositories and public dotfile backups show much higher exposure in our targeted code-search samples (note: percentages below are conditional on those relevance-ranked samples, not all of GitHub).</p>
-
+  <h2>4. Two targeted samples of agent configurations and home-folder backups</h2>
+  <p>We separately examined two targeted, relevance-ranked samples. We found credential-like values in 63 of 223 home-folder repositories. We never tested their validity. These percentages describe the selected samples only.</p>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Scrollable data table">
   <table>
     <thead>
       <tr><th>Finding in home-folder / dotfile sample (n = 223, validity untested)</th><th class="num">Repos</th><th class="num">Share</th></tr>
@@ -524,21 +554,21 @@ jobs:
       <tr><td><strong>Any credential-like value</strong></td><td class="num"><strong>63</strong></td><td class="num"><strong>28.3%</strong></td></tr>
     </tbody>
   </table>
-  <p>In the separate 1,037-repo agent-config sample (20 overlap with the 20,000 set), <strong>181 (17.5%)</strong> shipped Claude hooks, <strong>124 (12.0%)</strong> committed <code>settings.local.json</code>, <strong>117 (11.3%)</strong> pre-approved risky Bash commands, <strong>36 (3.5%)</strong> committed <code>~/.claude.json</code>, and <strong>14 (1.4%)</strong> contained a credential-like value. When Claude Code creates <code>.claude/settings.local.json</code>, it adds an ignore pattern to machine-local Git excludes rather than the repo's <code>.gitignore</code>; because local excludes do not travel across clones or Docker builds (<code>COPY . .</code>), <strong>85,760</strong> <code>settings.local.json</code> files were publicly visible on GitHub, where GitGuardian independently counted <strong>31,000+</strong> leaked secrets across GitHub and Docker Hub.</p>
+  </div>
+  <p>In the separate 1,037-repo agent-config sample (20 overlap with the 20,000 set), <strong>181 (17.5%)</strong> shipped Claude hooks, <strong>124 (12.0%)</strong> committed <code>settings.local.json</code>, <strong>117 (11.3%)</strong> pre-approved risky Bash commands, <strong>36 (3.5%)</strong> committed <code>~/.claude.json</code>, and <strong>14 (1.4%)</strong> contained a credential-like value.</p>
+  <p>When Claude Code creates <code>.claude/settings.local.json</code>, it can add a global Git exclusion on that machine. Our scan could not see those exclusions. Git rules do not determine the Docker build context. See <a href="https://code.claude.com/docs/en/settings">Claude Code settings</a>.</p>
 
   <h2>Prior art</h2>
-  <p>We are not the first to identify individual pieces of this surface. Earlier work established key vulnerability classes:</p>
   <ul>
-    <li><strong>Apiiro</strong> and <strong>GitGuardian</strong> documented <code>.claude/settings.local.json</code> "Always allow" credential persistence (31,000+ leaked secrets counted by GitGuardian).</li>
-    <li><strong>Check Point Research</strong> disclosed <code>.claude/settings.json</code> RCE and exfiltration CVEs (<code>CVE-2025-59536</code> hooks/MCP, <code>CVE-2026-21852</code> <code>ANTHROPIC_BASE_URL</code> / <code>apiKeyHelper</code>, <code>CVE-2026-33068</code> trust-dialog bypass).</li>
-    <li><strong>Aikido Security</strong> coined <em>"PromptPwnd"</em> for CI/CD indirect prompt injection against AI coding agents.</li>
-    <li><strong>Cloud Security Alliance / Johns Hopkins / Aonan Guan</strong> published <em>"Comment and Control"</em> and disclosed <code>CVE-2026-12537</code> (Gemini CLI / <code>run-gemini-cli</code> pre-sandbox command injection).</li>
-    <li><strong>Pillar Security</strong> documented invisible Unicode <em>"Rules File Backdoor"</em> attacks, and <strong>Datadog / Snyk</strong> analyzed <code>SKILL.md</code> / ToxicSkills risks.</li>
+    <li>Apiiro and <a href="https://blog.gitguardian.com/claude-code-settings-local-json-secrets-docker-hub/">GitGuardian</a> examined sensitive values saved in local Claude settings. GitGuardian reported 31,088 secrets on public GitHub and 613 more in Docker Hub images.</li>
+    <li><a href="https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/">Check Point Research</a> documented two Claude Code configuration issues. <a href="https://github.com/anthropics/claude-code/security/advisories/GHSA-mmgp-wc2j-qcv7">Anthropic</a> published a separate advisory about workspace trust.</li>
+    <li><a href="https://www.aikido.dev/blog/promptpwnd-github-actions-ai-agents">Aikido Security</a> described PromptPwnd in CI. <a href="https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-coding-agent-ci-prompt-injection-202608/">Cloud Security Alliance</a> reviewed the work of Aonan Guan and collaborators at Johns Hopkins and subsequent findings by <a href="https://github.com/advisories/GHSA-wpqr-6v78-jr5g">Novee Security</a>, credited with CVE-2026-12537.</li>
+    <li><a href="https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents">Pillar Security</a> documented risks in editor rules. <a href="https://securitylabs.datadoghq.com/articles/malicious-skills-supply-chain-risks-in-coding-agents-with-dynamic-context/">Datadog</a> and <a href="https://snyk.io/blog/toxicskills-malicious-ai-agent-skills-clawhub/">Snyk</a> studied coding-agent skills.</li>
   </ul>
 
   <h2>What to do right now</h2>
   <ol>
-    <li><strong>Put agent state in your project <code>.gitignore</code> and <code>.dockerignore</code> (and <code>~/.gitignore_global</code>):</strong>
+    <li><strong>Exclude private state from both Git and Docker builds.</strong> Review the rules in <code>.gitignore</code> and <code>.dockerignore</code>. Consider these patterns and keep any intentionally shared examples.
 <pre><code>.claude/settings.local.json
 .claude/.credentials.json
 .claude/projects/
@@ -549,22 +579,24 @@ jobs:
 .env.*</code></pre>
       Already-tracked files also require <code>git rm --cached</code> plus credential rotation/revocation.
     </li>
-    <li><strong>Use real controls, not <code>.claudeignore</code>.</strong> Claude Code explicitly documents that <code>.claudeignore</code> has no effect. Use <code>permissions.deny</code> rules plus Claude Code's OS sandbox (<code>sandbox.filesystem.denyRead</code> + <code>allowUnsandboxedCommands: false</code> so Bash cannot run <code>cat .env</code>), and set <code>"disableSkillShellExecution": true</code> if you don't need <code>!`cmd`</code> preprocessing. For Cursor, use <code>.cursorignore</code>.</li>
+    <li><strong>Review permission rules.</strong> <a href="https://code.claude.com/docs/en/permissions">Claude Code permissions</a> explains why <code>.claudeignore</code> has no effect. Use the supported deny rules and check sandbox settings separately.</li>
     <li><strong>Don't bind-mount <code>~/.claude</code>, <code>~/.codex</code>, or <code>~/.ssh</code> into DevContainers.</strong> Use isolated Docker named volumes (<code>type=volume</code>), and remove <code>/var/run/docker.sock</code> unless Docker-from-Docker is strictly required.</li>
     <li><strong>Keep CI coding-agent gates closed and pin action SHAs.</strong> Avoid <code>allowed_non_write_users: "*"</code> and <code>pull_request_target</code> with PR-head checkouts, pass untrusted event text via env vars (never inside <code>run:</code>), and pin actions to 40-char commit SHAs.</li>
-    <li><strong>Audit both repo configs and local machine blast radius:</strong>
-<pre><code>uvx offleash --repo-only --fixes .   # tracked repo files (offline)
-uvx offleash --fixes                 # repo configs + local .env/AWS/Kube/SSH (offline)
-uvx offleash --live                  # read-only verification of Postgres/AWS/Kube/GitHub rights</code></pre>
+    <li><strong>Review a checkout offline.</strong> The optional machine scan also inspects local configuration and the shell environment.
+<pre><code>uvx offleash@0.1.0 --repo-only --fixes .
+uvx offleash@0.1.0 --fixes</code></pre>
     </li>
   </ol>
 
-  <h2>Methodology &amp; limits</h2>
+  <h2 id="scope">Methodology and disclosure</h2>
+  <p>We selected 20,000 highly starred public non-fork repositories. Ties at search boundaries and changing default branches prevent an exact ranking. We recorded up to 200 selected paths per repository. Incomplete downloads can cause missed matches.</p>
+  <p>We also sampled 1,037 repositories with agent configurations and 223 with home-folder files, for 21,240 unique repositories across the three groups.</p>
+  <p>Before publication, we notified Anthropic Security, OpenAI Security and 74 reachable repository owners privately. We deleted the downloaded credential-bearing files and owner-outreach records. We publish aggregate findings without identifying affected projects or owners.</p>
   <ul>
     <li><strong>Selection &amp; completeness:</strong> The 20,000 highly starred public non-fork repos span 2,593 to 568,713 stars (median 5,006). Across those 20,000, 99 had truncated GitHub git trees, 425 hit the 80-file download cap (&le; 2 MB/file), and 590 had at least one transient fetch error. The 1,037 agent-config and 223 home-folder samples come from relevance-ranked GitHub code search (20 of the 1,037 overlap with the 20,000 set).</li>
     <li><strong>What a repo scan cannot see:</strong> Public repo scans observe only committed files — not a developer's user-level <code>~/.claude/settings.json</code>, enterprise managed policies, OS sandboxing, or local <code>.git/info/exclude</code>.</li>
-    <li><strong>Heuristic detection:</strong> Because no credential was tested live, counts reflect credential-shaped strings passing placeholder, entropy, and local-host filters; rare high-severity hits in the 20,000 set were hand-reviewed to remove fixtures, though revoked tokens may remain.</li>
-    <li><strong>Auditability:</strong> Every check and safety guard is open source at <a href="https://github.com/offleash-sec/offleash">github.com/offleash-sec/offleash</a> (single subprocess allowlist in <code>runner.py</code>, read-only Postgres wire client in <code>pgwire.py</code>, isolated GitHub Action entrypoint in <code>offleash_entry.py</code>, and 22 automated safety mutation checks in <code>tools/mutation_check.py</code>).</li>
+    <li><strong>Heuristic detection:</strong> We filtered credential-like values for placeholders, entropy and local hosts, then reviewed rare high-severity matches for fixtures. Some values could be expired or revoked.</li>
+    <li><strong>Auditability:</strong> Find the CLI source at <a href="https://github.com/offleash-sec/offleash">github.com/offleash-sec/offleash</a> (single subprocess allowlist in <code>runner.py</code>, read-only Postgres wire client in <code>pgwire.py</code>, isolated GitHub Action entrypoint in <code>offleash_entry.py</code>, and 22 automated safety mutation checks in <code>tools/mutation_check.py</code>).</li>
   </ul>
 
   <footer>
